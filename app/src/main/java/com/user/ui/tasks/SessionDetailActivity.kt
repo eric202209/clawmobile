@@ -192,11 +192,7 @@ class SessionDetailActivity : AppCompatActivity() {
                 bindCheckpoints(checkpoints)
                 renderRecoveryCard()
             }.onFailure { error ->
-                val is404 = error.message?.contains("404") == true
-                binding.checkpointSummaryView.text = if (is404)
-                    "No checkpoints yet for this session"
-                else
-                    error.message ?: "Unable to load checkpoints."
+                binding.checkpointSummaryView.text = error.message ?: "Unable to load checkpoints."
                 binding.checkpointListView.text = ""
                 latestCheckpoints = null
                 renderRecoveryCard()
@@ -575,12 +571,16 @@ class SessionDetailActivity : AppCompatActivity() {
         binding.interventionSubmitButton.visibility = if (!isApproval) View.VISIBLE else View.GONE
     }
 
+    /** The session stays paused after an answer until it is resumed. */
+    private fun interventionResult(action: String, message: String?): String =
+        message?.takeIf { it.isNotBlank() } ?: "$action. Resume the session to continue."
+
     private fun handleApproveIntervention() {
         val client = orchestratorClient ?: return
         val intervention = currentIntervention ?: return
         lifecycleScope.launch {
             client.approveIntervention(sessionId, intervention.id).onSuccess {
-                Snackbar.make(binding.root, "Approved — session resuming", Snackbar.LENGTH_SHORT).show()
+                Snackbar.make(binding.root, interventionResult("Approved", it.message), Snackbar.LENGTH_SHORT).show()
                 loadSessionData(showToast = false)
             }.onFailure { error ->
                 Snackbar.make(binding.root, error.message ?: "Failed to approve", Snackbar.LENGTH_LONG).show()
@@ -593,7 +593,7 @@ class SessionDetailActivity : AppCompatActivity() {
         val intervention = currentIntervention ?: return
         lifecycleScope.launch {
             client.denyIntervention(sessionId, intervention.id).onSuccess {
-                Snackbar.make(binding.root, "Denied — session resuming with denial context", Snackbar.LENGTH_SHORT).show()
+                Snackbar.make(binding.root, interventionResult("Denied", it.message), Snackbar.LENGTH_SHORT).show()
                 loadSessionData(showToast = false)
             }.onFailure { error ->
                 Snackbar.make(binding.root, error.message ?: "Failed to deny", Snackbar.LENGTH_LONG).show()
@@ -612,7 +612,7 @@ class SessionDetailActivity : AppCompatActivity() {
         lifecycleScope.launch {
             client.replyToIntervention(sessionId, intervention.id, reply).onSuccess {
                 binding.interventionReplyInput.text?.clear()
-                Snackbar.make(binding.root, "Guidance sent — session resuming", Snackbar.LENGTH_SHORT).show()
+                Snackbar.make(binding.root, interventionResult("Guidance sent", it.message), Snackbar.LENGTH_SHORT).show()
                 loadSessionData(showToast = false)
             }.onFailure { error ->
                 Snackbar.make(binding.root, error.message ?: "Failed to send guidance", Snackbar.LENGTH_LONG).show()

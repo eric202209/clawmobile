@@ -64,6 +64,7 @@ android {
     }
 
     kotlinOptions { jvmTarget = "17" }
+    testOptions { unitTests.isReturnDefaultValues = true }
     buildFeatures {
         viewBinding = true
         buildConfig = true
@@ -85,13 +86,10 @@ dependencies {
 
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
-    implementation(libs.androidx.remote.creation.compose)
     ksp(libs.room.compiler)
 
-    implementation(libs.retrofit)
-    implementation(libs.retrofit.gson)
+    implementation(libs.gson)
     implementation(libs.okhttp)
-    implementation(libs.okhttp.logging)
 
     implementation(libs.coroutines)
     implementation(libs.lifecycle.runtime)

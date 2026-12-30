@@ -468,6 +468,16 @@
                         android:maxLines="3" />
                 </com.google.android.material.textfield.TextInputLayout>
 
+                <com.google.android.material.textview.MaterialTextView
+                    android:id="@+id/reviewFactsView"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="@dimen/space_md"
+                    android:textColor="@color/text_secondary"
+                    android:textIsSelectable="true"
+                    android:textSize="13sp"
+                    android:visibility="gone" />
+
                 <LinearLayout
                     android:id="@+id/changeSetSummaryRow"
                     android:layout_width="match_parent"
@@ -537,7 +547,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="@dimen/touch_target_min"
                     android:layout_marginTop="@dimen/space_sm"
-                    android:text="Reject &amp; Restore"
+                    android:text="@string/workspace_review_reject"
                     android:visibility="gone" />
 
                 <com.google.android.material.textview.MaterialTextView

@@ -157,10 +157,4 @@ class PrefsManager(context: Context) {
         get() = (prefs.getStringSet("last_known_intervention_session_ids", emptySet()) ?: emptySet())
             .mapNotNull { it.toIntOrNull() }.toSet()
         set(value) = prefs.edit().putStringSet("last_known_intervention_session_ids", value.map { it.toString() }.toSet()).apply()
-
-    // ── Permission Polling (US5) ──────────────────────────────
-    var lastKnownPermissionIds: Set<Int>
-        get() = (prefs.getStringSet("last_known_permission_ids", emptySet()) ?: emptySet())
-            .mapNotNull { it.toIntOrNull() }.toSet()
-        set(value) = prefs.edit().putStringSet("last_known_permission_ids", value.map { it.toString() }.toSet()).apply()
 }

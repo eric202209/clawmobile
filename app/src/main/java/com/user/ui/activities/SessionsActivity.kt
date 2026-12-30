@@ -68,7 +68,7 @@ class SessionsActivity : AppCompatActivity() {
             currentStatusFilter = when (checkedIds.firstOrNull()) {
                 R.id.chipFilterRunning -> "running"
                 R.id.chipFilterPaused -> "paused"
-                R.id.chipFilterDone -> "done"
+                R.id.chipFilterDone -> "completed"
                 R.id.chipFilterFailed -> "failed"
                 else -> null
             }
@@ -107,7 +107,7 @@ class SessionsActivity : AppCompatActivity() {
                 while (true) {
                     delay(30_000)
                     val hasActive = allSessions.any {
-                        it.status.lowercase() in setOf("running", "pending")
+                        it.status.lowercase() in setOf("running", "pending", "recovering", "retry_pending")
                     }
                     if (hasActive || allSessions.isEmpty()) {
                         loadSessions()

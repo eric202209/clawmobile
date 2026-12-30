@@ -752,6 +752,7 @@ class TaskListActivity : AppCompatActivity() {
             TaskStatus.FAILED -> 4
             TaskStatus.REJECTED -> 5
             TaskStatus.TIMEOUT -> 6
+            TaskStatus.CANCELLED -> 7
         }
     }
 

@@ -28,15 +28,6 @@
             android:orientation="horizontal"
             android:padding="@dimen/space_md">
 
-            <ImageView
-                android:id="@+id/dragHandle"
-                android:layout_width="24dp"
-                android:layout_height="48dp"
-                android:layout_marginEnd="8dp"
-                android:contentDescription="Drag to reorder"
-                android:src="@drawable/ic_drag_handle"
-                android:visibility="gone" />
-
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"

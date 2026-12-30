@@ -39,5 +39,6 @@ enum class TaskStatus {
     IN_PROGRESS,    // Currently being executed
     COMPLETED,      // Successfully completed
     FAILED,         // Execution failed
-    TIMEOUT         // Task exceeded time limit
+    TIMEOUT,        // Task exceeded time limit
+    CANCELLED       // Stopped before it finished
 }

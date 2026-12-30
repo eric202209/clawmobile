@@ -8,7 +8,6 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.snackbar.Snackbar
@@ -28,12 +27,10 @@ class ProjectDetailActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityProjectDetailBinding
     private lateinit var adapter: ProjectTaskAdapter
-    private lateinit var itemTouchHelper: ItemTouchHelper
     private var orchestratorClient: OrchestratorApiClient? = null
     private var projectId: String = ""
     private var projectName: String = ""
     private var latestProjectSessions: List<ProjectSessionSummary> = emptyList()
-    private var currentTasks: MutableList<OrchestTask> = mutableListOf()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -109,49 +106,11 @@ class ProjectDetailActivity : AppCompatActivity() {
             },
             onTaskLongPress = { task ->
                 CommandAssist.showTaskActions(this, task.taskId, task.title)
-            },
-            onDragStart = { viewHolder -> itemTouchHelper.startDrag(viewHolder) }
+            }
         )
 
         binding.projectTasksRecyclerView.layoutManager = LinearLayoutManager(this)
         binding.projectTasksRecyclerView.adapter = adapter
-
-        val callback = object : ItemTouchHelper.SimpleCallback(
-            ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0
-        ) {
-            override fun onMove(
-                recyclerView: RecyclerView,
-                viewHolder: RecyclerView.ViewHolder,
-                target: RecyclerView.ViewHolder
-            ): Boolean {
-                val from = viewHolder.adapterPosition
-                val to = target.adapterPosition
-                val task = currentTasks.getOrNull(from) ?: return false
-                if (task.status.lowercase() != "pending") return false
-                currentTasks.add(to, currentTasks.removeAt(from))
-                adapter.notifyItemMoved(from, to)
-                return true
-            }
-
-            override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {}
-
-            override fun clearView(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder) {
-                super.clearView(recyclerView, viewHolder)
-                val pos = viewHolder.adapterPosition
-                val task = currentTasks.getOrNull(pos) ?: return
-                val client = orchestratorClient ?: return
-                CoroutineScope(Dispatchers.Main).launch {
-                    client.updateTaskPosition(task.taskId, pos).onFailure {
-                        Snackbar.make(binding.root, "Reorder failed — refreshing", Snackbar.LENGTH_SHORT).show()
-                        loadProjectData()
-                    }
-                }
-            }
-
-            override fun isLongPressDragEnabled() = false
-        }
-        itemTouchHelper = ItemTouchHelper(callback)
-        itemTouchHelper.attachToRecyclerView(binding.projectTasksRecyclerView)
     }
 
     private fun loadProjectData() {
@@ -270,7 +229,6 @@ class ProjectDetailActivity : AppCompatActivity() {
                         it.sequenceIndex ?: Int.MAX_VALUE
                     }.thenBy { it.title.lowercase() }
                 )
-                currentTasks = sorted.toMutableList()
                 adapter.submitList(sorted)
                 if (latestProjectSessions.isEmpty()) {
                     renderPrimaryAction(emptyList(), sorted)

@@ -35,8 +35,7 @@ class DiagnosticsActivity : AppCompatActivity() {
         val workerNames = listOf(
             com.user.service.ProviderStatusWorker.WORK_NAME,
             com.user.service.StatusMonitorWorker.WORK_NAME,
-            com.user.service.InterventionPollService.WORK_NAME,
-            com.user.service.PermissionPollService.WORK_NAME
+            com.user.service.InterventionPollService.WORK_NAME
         )
         val workerFailures = workerNames.sumOf { name ->
             runCatching {

@@ -26,7 +26,7 @@ A native Android client for [OpenClaw](https://github.com/openclaw/openclaw) and
 - **Checkpoint management** — view, load, and delete session checkpoints
 - **Human-in-the-loop interventions** — approve, deny, or provide guidance when the agent pauses for operator input
 - **Background intervention polling** — WorkManager job notifies you when any session is paused awaiting operator input
-- **Permission approval** — review and approve/reject tool permission requests
+- **Review of changes** — see the changed files and why a Task is held, then accept, request changes, or reject. The differences themselves, and accepting deletions, need the dashboard
 - **Replan flow** — when a session fails, view the AI-generated failure summary, add operator feedback, and send it back to Project Architect to seed a new planning session
 - **Project & task explorer** — browse projects, task lists, file trees, and task detail
 
@@ -53,19 +53,16 @@ A native Android client for [OpenClaw](https://github.com/openclaw/openclaw) and
 app/src/main/java/com/user/
 ├── data/
 │   ├── OrchestratorModels.kt   # All Orchestrator API response models
-│   ├── PermissionModels.kt
 │   ├── PrefsManager.kt         # Server URL, API key, gateway token, prefs
 │   └── ...                     # Room entities, DAOs, database
 ├── repository/
-│   └── OrchestratorRepository.kt
+│   └── ChatRepository.kt
 ├── service/
 │   ├── OrchestratorApiClient.kt    # All Orchestrator REST calls
 │   ├── WebSocketManager.kt         # Live log streaming with reconnect
 │   ├── InterventionPollService.kt  # WorkManager background poller
-│   ├── PermissionPollService.kt
 │   ├── GatewayClient.kt
-│   ├── Ed25519Manager.kt
-│   └── OpenClawService.kt
+│   └── Ed25519Manager.kt
 ├── ui/
 │   ├── activities/
 │   │   ├── MainActivity.kt
@@ -78,8 +75,6 @@ app/src/main/java/com/user/
 │   │   ├── TaskDetailActivity.kt
 │   │   ├── TaskListActivity.kt
 │   │   └── CheckpointsBottomSheet.kt
-│   ├── permissions/
-│   │   └── PermissionsActivity.kt
 │   ├── components/
 │   │   ├── OfflineBannerView.kt
 │   │   └── StatusBadgeView.kt
@@ -102,7 +97,7 @@ ClawMobile
            ├── Projects, tasks, sessions
            ├── Live WebSocket log stream
            ├── Human-in-the-loop interventions
-           ├── Permission approvals
+           ├── Review of changes
            └── Replan flow
 ```
 

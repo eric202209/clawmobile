@@ -282,6 +282,10 @@
     <string name="status_approved">Approved</string>
     <string name="status_rejected">Rejected</string>
     <string name="status_timeout">Timeout</string>
+    <string name="status_awaiting_input">Needs input</string>
+    <string name="status_retrying">Retrying</string>
+    <string name="status_stopped">Stopped</string>
+    <string name="status_cancelled">Cancelled</string>
     <string name="status_unknown">Unknown</string>
 
     <!-- Offline banner -->
@@ -293,9 +297,6 @@
     <!-- Navigation -->
     <string name="nav_sessions">Sessions</string>
     <string name="nav_projects">Projects</string>
-    <string name="nav_tasks">Tasks</string>
-    <string name="nav_permissions">Approvals</string>
-    <string name="nav_settings">Settings</string>
 
     <!-- Start Session bottom sheet -->
     <string name="start_session_title">Start New Session</string>
@@ -314,22 +315,6 @@
     <string name="cancel">Cancel</string>
     <string name="error_generic">An error occurred. Please try again.</string>
 
-    <!-- Permission screen labels -->
-    <string name="permissions_title">Approvals</string>
-    <string name="permissions_intro_title">When approvals appear</string>
-    <string name="permissions_intro_body">Approvals are for sensitive agent actions such as shell commands, installs, file changes, deletes, or deploy-like steps. Routine project, task, and session browsing does not need approval.</string>
-    <string name="permissions_pending_section">Pending approvals</string>
-    <string name="permissions_resolved_section">Resolved</string>
-    <string name="permissions_empty_pending">No pending approvals</string>
-    <string name="permissions_empty_resolved">No resolved approvals</string>
-    <string name="permissions_approve">Approve</string>
-    <string name="permissions_reject">Reject</string>
-    <string name="permissions_approve_success">Approval granted</string>
-    <string name="permissions_reject_success">Approval rejected</string>
-    <string name="permissions_action_failed">Action failed. Please try again.</string>
-    <string name="permissions_notification_title">Approval Request</string>
-    <string name="permissions_notification_channel">Approval Requests</string>
-    <string name="permissions_badge_content_desc">%d pending approvals</string>
     <string name="intervention_notification_title">Agent Needs Your Input</string>
     <string name="intervention_notification_channel">Agent Interventions</string>
 
@@ -350,10 +335,14 @@
 
     <!-- Workspace review button text -->
     <string name="workspace_review_title">Workspace Review</string>
-    <string name="workspace_review_promote">Promote</string>
+    <string name="workspace_review_promote">Accept</string>
     <string name="workspace_review_request_changes">Request Changes</string>
-    <string name="workspace_review_note_hint">Add a note (optional)</string>
-    <string name="workspace_review_promoted_badge">Promoted</string>
+    <string name="workspace_review_note_hint">Note (required to request changes)</string>
+    <string name="workspace_review_note_required">Say what should change.</string>
+    <string name="workspace_review_reject">Reject changes</string>
+    <string name="workspace_review_continue">RUN AGAIN WITH NOTE</string>
+    <string name="workspace_review_continue_message">Run this Task again with the review note?</string>
+    <string name="workspace_review_promoted_badge">Accepted</string>
     <string name="workspace_review_changes_requested_badge">Changes Requested</string>
     <string name="workspace_review_success">Review submitted</string>
     <string name="workspace_review_failed">Could not submit review</string>

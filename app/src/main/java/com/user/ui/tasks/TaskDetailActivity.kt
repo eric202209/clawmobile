@@ -63,7 +63,8 @@ class TaskDetailActivity : AppCompatActivity() {
         }
 
         setupViewModel(sessionId)
-        loadTask(taskId)
+        observeTask(taskId)
+        viewModel.getTask(taskId)
     }
 
     private fun setupViewModel(sessionId: String) {
@@ -81,8 +82,7 @@ class TaskDetailActivity : AppCompatActivity() {
         viewModel = ViewModelProvider(this, factory)[TaskViewModel::class.java]
     }
 
-    private fun loadTask(taskId: String) {
-        viewModel.getTask(taskId)
+    private fun observeTask(taskId: String) {
         viewModel.currentTask.observe(this) { task ->
             currentTask = task
             if (task != null) {
@@ -110,8 +110,8 @@ class TaskDetailActivity : AppCompatActivity() {
                 com.google.android.material.snackbar.Snackbar.make(
                     binding.root, R.string.workspace_review_success, com.google.android.material.snackbar.Snackbar.LENGTH_SHORT
                 ).show()
-                loadTask(taskId)
             }.onFailure { error ->
+                updateWorkspaceReviewCard()
                 com.google.android.material.snackbar.Snackbar.make(
                     binding.root, error.message ?: getString(R.string.workspace_review_failed),
                     com.google.android.material.snackbar.Snackbar.LENGTH_LONG
@@ -127,6 +127,10 @@ class TaskDetailActivity : AppCompatActivity() {
                 currentDetail = detail
                 workspaceStatus = detail.workspaceStatus
                 updateWorkspaceReviewCard()
+                currentTask?.let {
+                    updateFailureSummary(it)
+                    updateActionButtons(it.status)
+                }
             }
             client.getLatestTaskChangeSet(taskId).onSuccess { changeSet ->
                 latestChangeSet = changeSet
@@ -140,6 +144,9 @@ class TaskDetailActivity : AppCompatActivity() {
 
     private fun updateChangeSetSummary(changeSet: TaskChangeSetResponse) {
         val cs = changeSet.changeSet
+        val facts = WorkspaceReview.facts(changeSet)
+        binding.reviewFactsView.text = facts
+        binding.reviewFactsView.visibility = if (facts.isBlank()) View.GONE else View.VISIBLE
         if (cs == null || cs.changedCount == 0) {
             binding.changeSetSummaryRow.visibility = View.GONE
             return
@@ -150,62 +157,45 @@ class TaskDetailActivity : AppCompatActivity() {
         binding.changeSetSummaryRow.visibility = View.VISIBLE
     }
 
+    private fun currentReview(): WorkspaceReview =
+        WorkspaceReview.of(currentTask?.status ?: TaskStatus.PENDING, workspaceStatus, latestChangeSet)
+
     private fun updateWorkspaceReviewCard() {
         val task = currentTask ?: return
-        val isDone = task.status == TaskStatus.COMPLETED
-        val hasChangeSet = latestChangeSet?.changeSet?.let { it.changedCount > 0 } == true
-        val pendingExecutionId = latestChangeSet?.taskExecutionId
+        val review = currentReview()
+        val open = review.outcome == null
 
-        when {
-            !isDone -> {
-                binding.workspaceReviewCard.visibility = View.GONE
-                binding.rejectChangeSetButton.visibility = View.GONE
-            }
-            workspaceStatus == null || workspaceStatus == "ready" -> {
-                binding.workspaceReviewCard.visibility = View.VISIBLE
-                binding.reviewNoteLayout.visibility = View.VISIBLE
-                binding.promoteButton.visibility = View.VISIBLE
-                binding.requestChangesButton.visibility = View.VISIBLE
-                binding.workspaceResolvedBadge.visibility = View.GONE
-                binding.promotionNoteText.visibility = View.GONE
-                binding.rejectChangeSetButton.visibility =
-                    if (hasChangeSet && pendingExecutionId != null) View.VISIBLE else View.GONE
-                binding.promoteButton.setOnClickListener { submitReview("promote") }
-                binding.requestChangesButton.setOnClickListener { submitReview("request_changes") }
-                if (hasChangeSet && pendingExecutionId != null) {
-                    binding.rejectChangeSetButton.setOnClickListener {
-                        confirmRejectChangeSet(task.taskId, pendingExecutionId)
-                    }
-                }
-            }
-            else -> {
-                binding.workspaceReviewCard.visibility = View.VISIBLE
-                binding.reviewNoteLayout.visibility = View.GONE
-                binding.promoteButton.visibility = View.GONE
-                binding.requestChangesButton.visibility = View.GONE
-                binding.rejectChangeSetButton.visibility = View.GONE
-                binding.workspaceResolvedBadge.visibility = View.VISIBLE
-                binding.workspaceResolvedBadge.text = when (workspaceStatus) {
-                    "promoted" -> getString(R.string.workspace_review_promoted_badge)
-                    "changes_requested" -> getString(R.string.workspace_review_changes_requested_badge)
-                    else -> workspaceStatus
-                }
-                val note = currentDetail?.promotionNote?.takeIf { it.isNotBlank() }
-                if (note != null) {
-                    binding.promotionNoteText.text = note
-                    binding.promotionNoteText.visibility = View.VISIBLE
-                } else {
-                    binding.promotionNoteText.visibility = View.GONE
-                }
-            }
+        binding.workspaceReviewCard.visibility = if (review.visible) View.VISIBLE else View.GONE
+        binding.reviewNoteLayout.visibility = if (open) View.VISIBLE else View.GONE
+        binding.promoteButton.visibility = if (review.canAccept) View.VISIBLE else View.GONE
+        binding.requestChangesButton.visibility = if (review.canRequestChanges) View.VISIBLE else View.GONE
+        binding.rejectChangeSetButton.visibility = if (review.canReject) View.VISIBLE else View.GONE
+        binding.promoteButton.isEnabled = true
+        binding.requestChangesButton.isEnabled = true
+        binding.rejectChangeSetButton.isEnabled = true
+        binding.promoteButton.setOnClickListener { submitReview("promote") }
+        binding.requestChangesButton.setOnClickListener { submitReview("request_changes") }
+        binding.rejectChangeSetButton.setOnClickListener {
+            review.taskExecutionId?.let { confirmRejectChangeSet(task.taskId, it) }
         }
+
+        binding.workspaceResolvedBadge.visibility = if (open) View.GONE else View.VISIBLE
+        binding.workspaceResolvedBadge.text = when (review.outcome) {
+            WorkspaceReview.Outcome.PROMOTED -> getString(R.string.workspace_review_promoted_badge)
+            WorkspaceReview.Outcome.CHANGES_REQUESTED -> getString(R.string.workspace_review_changes_requested_badge)
+            WorkspaceReview.Outcome.REJECTED -> getString(R.string.status_rejected)
+            null -> ""
+        }
+        val note = currentDetail?.promotionNote?.takeIf { !open && it.isNotBlank() }
+        binding.promotionNoteText.text = note.orEmpty()
+        binding.promotionNoteText.visibility = if (note != null) View.VISIBLE else View.GONE
     }
 
     private fun confirmRejectChangeSet(taskId: String, taskExecutionId: Int) {
         android.app.AlertDialog.Builder(this)
-            .setTitle("Reject & Restore")
-            .setMessage("Archive this candidate change set and restore the pre-task snapshot?")
-            .setPositiveButton("Reject & Restore") { _, _ -> rejectChangeSet(taskId, taskExecutionId) }
+            .setTitle(R.string.workspace_review_reject)
+            .setMessage("Archive these changes and leave the project as it was before the Task?")
+            .setPositiveButton(R.string.workspace_review_reject) { _, _ -> rejectChangeSet(taskId, taskExecutionId) }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
@@ -215,11 +205,8 @@ class TaskDetailActivity : AppCompatActivity() {
         binding.rejectChangeSetButton.isEnabled = false
         lifecycleScope.launch {
             client.rejectTaskChangeSet(taskId, taskExecutionId).onSuccess {
-                latestChangeSet = null
-                workspaceStatus = "changes_requested"
-                binding.changeSetSummaryRow.visibility = View.GONE
-                updateWorkspaceReviewCard()
-                Toast.makeText(this@TaskDetailActivity, "Change set rejected and workspace restored", Toast.LENGTH_SHORT).show()
+                loadWorkspaceStatusFromApi(taskId)
+                Toast.makeText(this@TaskDetailActivity, "Changes rejected", Toast.LENGTH_SHORT).show()
             }.onFailure { error ->
                 binding.rejectChangeSetButton.isEnabled = true
                 Toast.makeText(this@TaskDetailActivity, error.message ?: "Reject failed", Toast.LENGTH_LONG).show()
@@ -230,9 +217,14 @@ class TaskDetailActivity : AppCompatActivity() {
     private fun submitReview(action: String) {
         val task = currentTask ?: return
         val note = binding.reviewNoteInput.text?.toString()?.trim()?.takeIf { it.isNotBlank() }
+        if (action == "request_changes" && note == null) {
+            binding.reviewNoteLayout.error = getString(R.string.workspace_review_note_required)
+            return
+        }
+        binding.reviewNoteLayout.error = null
         binding.promoteButton.isEnabled = false
         binding.requestChangesButton.isEnabled = false
-        viewModel.submitReview(task.taskId, action, note)
+        viewModel.submitReview(task.taskId, action, note, currentReview().taskExecutionId)
     }
 
     private fun bindTask(task: Task) {
@@ -266,14 +258,7 @@ class TaskDetailActivity : AppCompatActivity() {
         updateStatusBadge(task.status)
 
         // Update result and error
-        val failureSummary = if (task.status == TaskStatus.FAILED || task.status == TaskStatus.TIMEOUT) {
-            FailureSummary.summarizeTaskFailure(task.error, task.result)
-        } else {
-            null
-        }
-        binding.failureSummaryView.text = failureSummary.orEmpty()
-        binding.failureSummaryCard.visibility =
-            if (failureSummary.isNullOrBlank()) android.view.View.GONE else android.view.View.VISIBLE
+        updateFailureSummary(task)
 
         bindRawOutput(task)
 
@@ -282,6 +267,19 @@ class TaskDetailActivity : AppCompatActivity() {
 
         // Show/hide action buttons based on status
         updateActionButtons(task.status)
+    }
+
+    private fun updateFailureSummary(task: Task) {
+        val failed = task.status == TaskStatus.FAILED || task.status == TaskStatus.TIMEOUT
+        val failureSummary = when {
+            failed -> WorkspaceReview.failure(currentDetail)
+                ?: FailureSummary.summarizeTaskFailure(task.error, task.result)
+            task.status == TaskStatus.CANCELLED -> WorkspaceReview.failure(currentDetail)
+            else -> null
+        }
+        binding.failureSummaryView.text = failureSummary.orEmpty()
+        binding.failureSummaryCard.visibility =
+            if (failureSummary.isNullOrBlank()) View.GONE else View.VISIBLE
     }
 
     private fun bindRawOutput(task: Task) {
@@ -465,6 +463,7 @@ class TaskDetailActivity : AppCompatActivity() {
             TaskStatus.FAILED -> R.drawable.badge_failed
             TaskStatus.REJECTED -> R.drawable.badge_rejected
             TaskStatus.TIMEOUT -> R.drawable.badge_timeout
+            TaskStatus.CANCELLED -> R.drawable.badge_pending
         }
         badge.setBackgroundResource(drawableRes)
     }
@@ -525,7 +524,7 @@ class TaskDetailActivity : AppCompatActivity() {
                 rejectBtn.visibility = android.view.View.GONE
                 startBtn.visibility = android.view.View.GONE
             }
-            TaskStatus.FAILED, TaskStatus.TIMEOUT -> {
+            TaskStatus.FAILED, TaskStatus.TIMEOUT, TaskStatus.CANCELLED -> {
                 approveBtn.visibility = android.view.View.GONE
                 rejectBtn.visibility = android.view.View.GONE
                 openSessionBtn.visibility = android.view.View.GONE
@@ -545,13 +544,22 @@ class TaskDetailActivity : AppCompatActivity() {
                 startBtn.visibility = android.view.View.GONE
             }
         }
+
+        if (orchestratorClient != null && currentReview().canContinue) {
+            startBtn.visibility = View.VISIBLE
+            startBtn.text = getString(R.string.workspace_review_continue)
+            startBtn.setOnClickListener { confirmRetryTask() }
+        }
     }
 
     private fun confirmRetryTask() {
         val task = currentTask ?: return
         android.app.AlertDialog.Builder(this)
             .setTitle(R.string.retry_task_title)
-            .setMessage(R.string.retry_task_message)
+            .setMessage(
+                if (currentReview().canContinue) R.string.workspace_review_continue_message
+                else R.string.retry_task_message
+            )
             .setPositiveButton(R.string.retry_task) { _, _ ->
                 retryTask(task)
             }
@@ -574,7 +582,8 @@ class TaskDetailActivity : AppCompatActivity() {
         val client = orchestratorClient ?: return
         binding.startButton.isEnabled = false
         lifecycleScope.launch {
-            client.retryTask(task.taskId)
+            val review = currentReview()
+            client.retryTask(task.taskId, review.canContinue, review.earlierExecutionId)
                 .onSuccess { response ->
                     val refreshedTask = task.copy(
                         status = TaskStatus.IN_PROGRESS,

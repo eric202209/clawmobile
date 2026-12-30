@@ -267,6 +267,7 @@ data class ProjectTreeResponse(
 data class ReviewDecision(
     @SerializedName("held_for_review")
     val heldForReview: Boolean = false,
+    @SerializedName("workspace_review_policy")
     val policy: String? = null,
     val reason: String? = null,
     @SerializedName("changed_count")
@@ -284,8 +285,11 @@ data class TaskChangeSetPayload(
     val sessionId: Int? = null,
     @SerializedName("task_execution_id")
     val taskExecutionId: Int? = null,
+    @SerializedName("added_files")
     val added: List<String> = emptyList(),
+    @SerializedName("modified_files")
     val modified: List<String> = emptyList(),
+    @SerializedName("deleted_files")
     val deleted: List<String> = emptyList(),
     @SerializedName("changed_count")
     val changedCount: Int = 0,
@@ -297,8 +301,7 @@ data class TaskChangeSetPayload(
     val deletedCount: Int = 0,
     @SerializedName("warning_flags")
     val warningFlags: List<String> = emptyList(),
-    @SerializedName("verification_status")
-    val verificationStatus: String? = null,
+    val disposition: String? = null,
 )
 
 data class TaskChangeSetResponse(
@@ -312,6 +315,18 @@ data class TaskChangeSetResponse(
     val reviewDecision: ReviewDecision? = null,
     @SerializedName("recorded_at")
     val recordedAt: String? = null,
+    @SerializedName("publication_unresolved")
+    val publicationUnresolved: Boolean = false,
+    @SerializedName("earlier_candidate")
+    val earlierCandidate: EarlierCandidate? = null,
+)
+
+/** Changes that an attempt before the latest one kept. */
+data class EarlierCandidate(
+    @SerializedName("task_execution_id")
+    val taskExecutionId: Int = 0,
+    @SerializedName("changed_count")
+    val changedCount: Int = 0,
 )
 
 data class MobileActiveAlert(
@@ -351,66 +366,6 @@ data class MobileSessionSummaryResponse(
     val recentLogs: List<RecentActivity> = emptyList(),
     @SerializedName("orchestration_state")
     val orchestrationState: OrchestrationState? = null
-)
-
-// ── Recovery Context ──────────────────────────────────────────
-
-data class RecoveryTaskInfo(
-    @SerializedName("task_id") val taskId: Int = 0,
-    val title: String = "",
-    val status: String = "",
-    @SerializedName("repair_attempts") val repairAttempts: Int = 0,
-    @SerializedName("files_changed") val filesChanged: List<String> = emptyList()
-)
-
-data class RecoveryPreservedState(
-    @SerializedName("completed_tasks_checkpointed") val completedTasksCheckpointed: Boolean = false,
-    @SerializedName("conversation_history_resumable") val conversationHistoryResumable: Boolean = false,
-    @SerializedName("failed_task_rolled_back") val failedTaskRolledBack: Boolean = false,
-    @SerializedName("remaining_plan_intact") val remainingPlanIntact: Boolean = false
-)
-
-data class RecoveryAction(
-    val label: String = "",
-    val action: String = "",
-    @SerializedName("task_id") val taskId: Int? = null
-)
-
-data class MobileRecoveryContext(
-    @SerializedName("session_id") val sessionId: Int = 0,
-    @SerializedName("session_name") val sessionName: String = "",
-    @SerializedName("session_status") val sessionStatus: String = "",
-    @SerializedName("stop_reasons") val stopReasons: List<String> = emptyList(),
-    @SerializedName("stop_category") val stopCategory: String = "",
-    val tasks: List<RecoveryTaskInfo> = emptyList(),
-    val preserved: RecoveryPreservedState = RecoveryPreservedState(),
-    @SerializedName("recommended_actions") val recommendedActions: List<RecoveryAction> = emptyList()
-)
-
-// ── Narrative Timeline ────────────────────────────────────────
-
-data class NarrativeTimelineEvent(
-    val id: String = "",
-    val at: String? = null,
-    val phase: String = "",
-    val kind: String = "",
-    val title: String = "",
-    val detail: String? = null
-)
-
-data class NarrativeTimelinePhase(
-    val phase: String = "",
-    val title: String = "",
-    @SerializedName("event_count") val eventCount: Int = 0,
-    val events: List<NarrativeTimelineEvent> = emptyList()
-)
-
-data class MobileNarrativeTimeline(
-    @SerializedName("session_id") val sessionId: Int = 0,
-    @SerializedName("session_status") val sessionStatus: String = "",
-    val phases: List<NarrativeTimelinePhase> = emptyList(),
-    @SerializedName("event_count") val eventCount: Int = 0,
-    @SerializedName("source_note") val sourceNote: String = ""
 )
 
 data class MobileCheckpoint(
@@ -483,6 +438,26 @@ data class MobileTaskDetailResponse(
     val promotionNote: String? = null,
     @SerializedName("promoted_at")
     val promotedAt: String? = null,
+    @SerializedName("latest_attempt")
+    val latestAttempt: AttemptFacts? = null,
+)
+
+/** Why the latest attempt ended, as Orchestrator explains it. */
+data class AttemptFacts(
+    @SerializedName("task_execution_id")
+    val taskExecutionId: Int = 0,
+    @SerializedName("failure_explanation")
+    val failureExplanation: String? = null,
+    @SerializedName("failing_tests")
+    val failingTests: FailingTests? = null,
+    @SerializedName("stopped_by_user")
+    val stoppedByUser: Boolean = false,
+)
+
+data class FailingTests(
+    val tests: List<String> = emptyList(),
+    @SerializedName("check_passed_before")
+    val checkPassedBefore: Boolean = false,
 )
 
 data class InterventionRequest(
@@ -557,32 +532,4 @@ data class TaskStatsResponse(
     val running: Int = 0,
     val done: Int = 0,
     val failed: Int = 0
-)
-
-data class KnowledgeUsageEntry(
-    @SerializedName("knowledge_item_id")
-    val knowledgeItemId: String = "",
-    val title: String = "",
-    @SerializedName("knowledge_type")
-    val knowledgeType: String = "",
-    @SerializedName("confidence_avg")
-    val confidenceAvg: Double = 0.0,
-    @SerializedName("confidence_max")
-    val confidenceMax: Double = 0.0,
-    @SerializedName("retrieval_reason")
-    val retrievalReason: String = "",
-    @SerializedName("used_in_prompt")
-    val usedInPrompt: Boolean = false,
-    @SerializedName("usage_count")
-    val usageCount: Int = 1,
-    @SerializedName("first_used_at")
-    val firstUsedAt: String? = null,
-    @SerializedName("last_used_at")
-    val lastUsedAt: String? = null
-)
-
-data class KnowledgeUsageResponse(
-    @SerializedName("session_id")
-    val sessionId: Int = 0,
-    val phases: Map<String, List<KnowledgeUsageEntry>> = emptyMap()
 )

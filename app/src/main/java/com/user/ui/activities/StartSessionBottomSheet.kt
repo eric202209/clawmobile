@@ -25,6 +25,7 @@ class StartSessionBottomSheet : BottomSheetDialogFragment() {
     private var orchestratorClient: OrchestratorApiClient? = null
     private var projects: List<Project> = emptyList()
     private var selectedProject: Project? = null
+    private var selectedTaskId: Int? = null
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         _binding = BottomSheetStartSessionBinding.inflate(inflater, container, false)
@@ -55,6 +56,8 @@ class StartSessionBottomSheet : BottomSheetDialogFragment() {
                 binding.projectSpinner.setAdapter(adapter)
                 binding.projectSpinner.setOnItemClickListener { _, _, position, _ ->
                     selectedProject = list[position]
+                    selectedTaskId = null
+                    binding.taskSpinner.setText("", false)
                     loadTasksForProject(list[position])
                 }
             }
@@ -69,6 +72,10 @@ class StartSessionBottomSheet : BottomSheetDialogFragment() {
                         tasks.map { "${it.taskId}: ${it.title}" }
                 val adapter = ArrayAdapter(requireContext(), android.R.layout.simple_dropdown_item_1line, taskNames)
                 binding.taskSpinner.setAdapter(adapter)
+                binding.taskSpinner.setOnItemClickListener { _, _, position, _ ->
+                    // The first entry stands for "no Task".
+                    selectedTaskId = tasks.getOrNull(position - 1)?.taskId?.toIntOrNull()
+                }
             }
         }
     }
@@ -86,7 +93,7 @@ class StartSessionBottomSheet : BottomSheetDialogFragment() {
         binding.confirmButton.isEnabled = false
         lifecycleScope.launch {
             val projectId = project.getProjectId().toIntOrNull() ?: 0
-            client.startSession(projectId, name).onSuccess { response ->
+            client.startSession(projectId, name, selectedTaskId).onSuccess { response ->
                 dismiss()
                 val intent = Intent(requireContext(), SessionDetailActivity::class.java).apply {
                     putExtra("session_id", response.sessionId.toString())

@@ -446,18 +446,6 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Bottom NavigationBar (MD3) -->
-        <com.google.android.material.bottomnavigation.BottomNavigationView
-            android:id="@+id/navigationBar"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="@color/md3_surface"
-            android:visibility="gone"
-            app:itemIconTint="@color/text_secondary"
-            app:itemTextColor="@color/text_secondary"
-            app:labelVisibilityMode="labeled"
-            app:menu="@menu/nav_menu_main" />
-
     </LinearLayout>
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

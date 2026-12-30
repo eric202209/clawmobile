@@ -39,20 +39,14 @@
         <activity android:name=".ui.tasks.TaskListActivity" android:exported="false" />
         <activity android:name=".ui.tasks.ProjectDetailActivity" android:exported="false" />
         <activity android:name=".ui.tasks.SessionDetailActivity" android:exported="false" />
-        <activity android:name=".ui.tasks.SessionMonitorActivity" android:exported="false" />
         <activity android:name=".ui.tasks.TaskDetailActivity" android:exported="false" />
         <activity android:name=".ui.tasks.HumanGuidanceActivity" android:exported="false" />
         <activity android:name=".ui.tools.GitHubActivity" android:exported="false" />
         <activity android:name=".ui.tools.ToolsActivity" android:exported="false" />
         <activity android:name=".ui.activities.NotesActivity" android:exported="false" />
         <activity android:name=".ui.activities.NoteEditorActivity" android:exported="false" />
-        <activity android:name=".ui.permissions.PermissionsActivity" android:exported="false" />
         <activity android:name=".ui.activities.GatewayDashboardActivity" android:exported="false" />
         <activity android:name=".ui.activities.GatewaySessionSummaryActivity" android:exported="false" />
-
-        <receiver
-            android:name=".service.PermissionActionReceiver"
-            android:exported="false" />
 
         <service
             android:name=".service.GatewayConnectionService"

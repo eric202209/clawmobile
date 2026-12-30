@@ -256,12 +256,8 @@ class SettingsActivity : AppCompatActivity() {
         )
 
         CoroutineScope(Dispatchers.Main).launch {
-            client.testConnection().onSuccess { success ->
-                if (success) {
-                    showOrchestratorTestStatus(getString(R.string.settings_orchestrator_test_success), true)
-                } else {
-                    showOrchestratorTestStatus(getString(R.string.settings_orchestrator_test_failed), false)
-                }
+            client.testConnection().onSuccess {
+                showOrchestratorTestStatus(getString(R.string.settings_orchestrator_test_success), true)
             }.onFailure { error ->
                 val message = error.message ?: getString(R.string.settings_orchestrator_test_failed)
                 showOrchestratorTestStatus(message, false)

@@ -11,7 +11,6 @@ import com.user.data.ChatDatabase
 import com.user.data.PrefsManager
 import com.user.repository.ChatRepository
 import com.user.service.InterventionPollService
-import com.user.service.PermissionPollService
 import com.user.service.ProviderStatusWorker
 import com.user.service.RoomMaintenanceWorker
 import com.user.service.StatusMonitorWorker
@@ -23,7 +22,8 @@ class ClawMobileApplication : Application() {
         super.onCreate()
         enableDebugStrictMode()
         PDFBoxResourceLoader.init(this)
-        schedulePermissionPolling()
+        // Installations before the approval feature was removed still have its job.
+        WorkManager.getInstance(this).cancelUniqueWork("permission_poll")
         scheduleInterventionPolling()
         scheduleProviderStatusRefresh()
         scheduleStatusMonitor()
@@ -53,17 +53,6 @@ class ClawMobileApplication : Application() {
         ).build()
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             InterventionPollService.WORK_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
-            request
-        )
-    }
-
-    private fun schedulePermissionPolling() {
-        val request = PeriodicWorkRequestBuilder<PermissionPollService>(
-            30, TimeUnit.MINUTES
-        ).build()
-        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
-            PermissionPollService.WORK_NAME,
             ExistingPeriodicWorkPolicy.KEEP,
             request
         )
