@@ -39,12 +39,7 @@ class SessionsActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         val app = application as ClawMobileApplication
-        if (app.prefsManager.isOrchestratorConfigured()) {
-            orchestratorClient = OrchestratorApiClient(
-                app.prefsManager,
-                app.prefsManager.gatewayToken
-            )
-        }
+        orchestratorClient = app.orchestratorClient()
 
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)

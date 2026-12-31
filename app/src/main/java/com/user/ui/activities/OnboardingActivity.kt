@@ -32,12 +32,12 @@ class OnboardingActivity : AppCompatActivity() {
         ),
         OnboardingPage(
             eyebrow = "Setup",
-            title = "Connect the Gateway first",
-            body = "The Gateway is required for chat. Use Settings to enter the host, port, token, and HTTPS mode, then test the connection before returning to chat.",
+            title = "Connect the Gateway, Orchestrator, or both",
+            body = "Chat needs the Gateway. Runs, projects, and reviews need Orchestrator. Enter the address and key of each one you use in Settings, then test the connection.",
             bullets = listOf(
                 "Use a LAN IP or Tailscale IP from your phone",
                 "Do not use localhost unless you are testing from an emulator tunnel",
-                "The Orchestrator URL is optional and belongs in its own Settings section",
+                "Prefer https; the app asks before it uses a connection without encryption",
             ),
         ),
         OnboardingPage(

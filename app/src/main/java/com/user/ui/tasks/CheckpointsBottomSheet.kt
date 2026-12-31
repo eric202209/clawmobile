@@ -36,9 +36,7 @@ class CheckpointsBottomSheet : BottomSheetDialogFragment() {
 
         sessionId = arguments?.getString(ARG_SESSION_ID) ?: ""
         val app = requireActivity().application as ClawMobileApplication
-        if (app.prefsManager.isOrchestratorConfigured()) {
-            orchestratorClient = OrchestratorApiClient(app.prefsManager, app.prefsManager.gatewayToken)
-        }
+        orchestratorClient = app.orchestratorClient()
 
         adapter = CheckpointAdapter(
             onLoad = { checkpoint -> confirmLoad(checkpoint) },

@@ -4,7 +4,6 @@ import com.user.data.BackendSettings
 import com.user.data.GatewayProviderStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONException
@@ -32,7 +31,7 @@ class GatewayProviderStatusClient(
     suspend fun fetch(settings: BackendSettings, token: String): Result<List<GatewayProviderStatus>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val client = OkHttpClient.Builder()
+                val client = Transport.client.newBuilder()
                     .connectTimeout(timeoutSeconds, TimeUnit.SECONDS)
                     .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
                     .callTimeout(timeoutSeconds, TimeUnit.SECONDS)

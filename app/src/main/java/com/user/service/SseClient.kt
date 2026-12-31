@@ -2,7 +2,6 @@ package com.user.service
 
 import android.util.Log
 import com.user.data.OrchestrationEvent
-import com.user.data.PrefsManager
 import com.user.data.SseStreamHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -11,9 +10,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
-import okhttp3.Request
+import okhttp3.Call
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -29,13 +28,13 @@ import java.util.concurrent.atomic.AtomicInteger
  * [SseStreamHelper.MAX_ATTEMPTS] times, then calls [onMaxAttemptsReached] and stops.
  * Falling back to existing polling behavior is handled by the caller.
  */
-class SseClient(private val prefs: PrefsManager) {
+class SseClient(private val endpoint: OrchestratorEndpoint) {
 
     private companion object {
         const val TAG = "SseClient"
     }
 
-    private val client = OkHttpClient.Builder()
+    private val client = Transport.client.newBuilder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.SECONDS)
         .build()
@@ -47,7 +46,8 @@ class SseClient(private val prefs: PrefsManager) {
 
     private val _connected = AtomicBoolean(false)
     private val _attemptCount = AtomicInteger(0)
-    private var streamJob: Job? = null
+    @Volatile private var streamJob: Job? = null
+    @Volatile private var call: Call? = null
 
     var onReconnecting: ((attempt: Int) -> Unit)? = null
     var onMaxAttemptsReached: (() -> Unit)? = null
@@ -61,19 +61,18 @@ class SseClient(private val prefs: PrefsManager) {
         streamJob?.cancel()
         streamJob = scope.launch {
             try {
-                val url = buildUrl(sessionId)
-                val apiKey = prefs.orchestratorApiKey.ifBlank { prefs.gatewayToken }
                 Log.d(TAG, "Connecting SSE for session $sessionId")
 
-                val request = Request.Builder()
-                    .url(url)
-                    .addHeader("X-OpenClaw-API-Key", apiKey)
+                val request = endpoint.request("sessions/$sessionId/events/stream")
                     .addHeader("Accept", "text/event-stream")
                     .build()
 
                 val seenIds = LinkedHashMap<String, Unit>()
 
-                client.newCall(request).execute().use { response ->
+                // Cancelling the job does not end a waiting read; cancelling the call does.
+                val newCall = client.newCall(request).also { call = it }
+                if (!isActive) return@launch
+                newCall.execute().use { response ->
                     if (!response.isSuccessful) {
                         Log.w(TAG, "SSE connect failed: ${response.code}")
                         _connected.set(false)
@@ -109,6 +108,7 @@ class SseClient(private val prefs: PrefsManager) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (!isActive) return@launch
                 Log.w(TAG, "SSE error for session: ${e.message}")
                 _connected.set(false)
                 scheduleReconnect(sessionId)
@@ -126,7 +126,7 @@ class SseClient(private val prefs: PrefsManager) {
         onReconnecting?.invoke(attempt)
         val backoff = SseStreamHelper.backoffMs(attempt)
         Log.d(TAG, "SSE reconnect attempt $attempt in ${backoff}ms")
-        scope.launch {
+        streamJob = scope.launch {
             delay(backoff)
             doConnect(sessionId)
         }
@@ -134,21 +134,11 @@ class SseClient(private val prefs: PrefsManager) {
 
     fun disconnect() {
         streamJob?.cancel()
+        call?.cancel()
         streamJob = null
         _connected.set(false)
         _attemptCount.set(0)
     }
 
     fun isConnected(): Boolean = _connected.get()
-
-    private fun buildUrl(sessionId: String): String {
-        val rawBase = prefs.orchestratorServerUrl.trim().trimEnd('/')
-        val base = when {
-            rawBase.endsWith("/api/v1/mobile") -> rawBase.removeSuffix("/api/v1/mobile")
-            rawBase.endsWith("/api/v1") -> rawBase.removeSuffix("/api/v1")
-            rawBase.endsWith("/mobile") -> rawBase.removeSuffix("/mobile")
-            else -> rawBase
-        }
-        return "$base/api/v1/mobile/sessions/$sessionId/events/stream"
-    }
 }

@@ -5,8 +5,6 @@
     <string name="chat_status_disconnected">Disconnected</string>
     <string name="chat_empty_state">Start a chat when the gateway is connected.</string>
     <string name="typing_indicator">Agent is typing…</string>
-    <string name="message_hint">Message</string>
-    <string name="attach_file">Add attachment</string>
     <string name="remove_attachment">Remove attachment</string>
     <string name="more_options">More options</string>
     <string name="voice_input">Voice input</string>
@@ -15,21 +13,12 @@
     <string name="attachment_sheet_subtitle">Add supporting files before you send your message.</string>
     <string name="attachment_gallery">Gallery</string>
     <string name="attachment_documents">Documents</string>
-    <string name="attachment_voice">Voice</string>
     <string name="image_attached">Image attached</string>
     <string name="remove_preview">Remove preview</string>
 
     <!-- Task List -->
-    <string name="pending_tasks">Pending: %d</string>
-    <string name="active_tasks">Active: %d</string>
-    <string name="no_tasks">No tasks found</string>
 
     <!-- Orchestrator Integration -->
-    <string name="orchestrator_stats" formatted="false">📊 Orchestrator:\n%d projects\nTotal: %d | In Progress: %d | Done: %d | Failed: %d</string>
-    <string name="orchestrator_dashboard_stats" formatted="false">📊 Dashboard:\nProjects: %d | Tasks: %d\nRunning: %d | Pending: %d | Done: %d | Failed: %d</string>
-    <string name="local_stats" formatted="false">Tasks: %d | Running: %d | Pending: %d | Completed: %d</string>
-    <string name="orchestrator_syncing">Syncing with Orchestrator…</string>
-    <string name="settings_orchestrator_title">Orchestrator</string>
     <string name="settings_orchestrator_url">API URL</string>
     <string name="settings_orchestrator_api_key">API Key</string>
     <string name="settings_orchestrator_test">Test Connection</string>
@@ -47,10 +36,10 @@
     <string name="settings_gateway_test">Test Gateway</string>
     <string name="settings_server_url">Preview URL</string>
     <string name="settings_server_url_hint">http://host:8000</string>
-    <string name="settings_server_url_desc">Required for chat. Enter the Gateway address your phone can reach, then tap Test Gateway.\n\nUse a Tailscale IP or same-WiFi host IP. Do not use localhost on a real phone.</string>
+    <string name="settings_server_url_desc">For chat. Enter the Gateway address your phone can reach, then tap Test Gateway.\n\nUse a Tailscale IP or same-WiFi host IP. Do not use localhost on a real phone.</string>
     <string name="settings_gateway_token">Gateway Token</string>
     <string name="settings_gateway_token_hint">Paste your OpenClaw API key</string>
-    <string name="settings_gateway_token_desc">Usually the same API key used by OpenClaw Gateway and Orchestrator. It is required before chat can connect.</string>
+    <string name="settings_gateway_token_desc">Usually the same API key used by OpenClaw Gateway and Orchestrator. Chat needs it. Leave blank if you use only Orchestrator.</string>
 
     <string name="provider_status_title">Backend Provider Status</string>
     <string name="provider_status_desc">Shows the server-side agent and model providers available behind a Gateway-compatible backend, such as OpenClaw or Hermes. Third-party provider API keys stay on the server, not on Android.</string>
@@ -71,11 +60,11 @@
         <item quantity="other">%1$d providers reported by the backend.</item>
     </plurals>
 
-    <string name="settings_orchestrator_dashboard_title">Orchestrator (Optional)</string>
+    <string name="settings_orchestrator_dashboard_title">Orchestrator</string>
     <string name="settings_orchestrator_server_url_hint">http://host:8080/api/v1</string>
-    <string name="settings_orchestrator_api_key_desc">Leave blank to use the Gateway Token. Add this only if you want Runs, projects, tasks, and sessions.</string>
+    <string name="settings_orchestrator_api_key_desc">Leave blank to use the Gateway Token.</string>
     <string name="settings_orchestrator_api_key_hint">Defaults to Gateway Token</string>
-    <string name="settings_orchestrator_desc">Optional. Enables Runs, project progress, tasks, sessions, and checkpoints. Chat works without this.</string>
+    <string name="settings_orchestrator_desc">For Runs, project progress, tasks, sessions, and checkpoints. Chat works without this.</string>
 
     <string name="settings_github_title">GitHub Integration (Optional)</string>
     <string name="settings_github_token">Personal Access Token</string>
@@ -93,16 +82,8 @@
     <string name="onboarding_back">Back</string>
     <string name="onboarding_next">Next</string>
     <string name="onboarding_finish">Get Started</string>
-    <string name="onboarding_page_indicator">%1$d / %2$d</string>
-    <string name="chip_show_blockers">Show blockers</string>
-    <string name="chip_open_project">What next?</string>
-    <string name="chip_resume_session">Find resumable</string>
-    <string name="chip_diagnose_task">Diagnose task</string>
-    <string name="chip_status_session">Recent failure</string>
     <string name="command_prefilled">Command added to input</string>
     <string name="command_template_ready">Template added. Replace the placeholder.</string>
-    <string name="command_toggle">Cmd</string>
-    <string name="command_hide">Hide</string>
     <string name="command_suggestion_selected">Command suggestion selected</string>
     <string name="command_action_copy_id">Copy ID</string>
     <string name="command_action_copy_command">Copy command: %1$s</string>
@@ -157,11 +138,8 @@
     <string name="pin_project">Pin project</string>
     <string name="unpin_project">Unpin project</string>
     <string name="pin_session">Pin session</string>
-    <string name="unpin_session">Unpin session</string>
     <string name="project_pinned">Project pinned</string>
     <string name="project_unpinned">Project unpinned</string>
-    <string name="session_pinned">Session pinned</string>
-    <string name="session_unpinned">Session unpinned</string>
     <string name="github_repository_title">Repository</string>
     <string name="github_repository_subtitle">Choose the repo context before loading pull requests, issues, or commit details.</string>
     <string name="github_refresh_repos">Refresh repositories</string>
@@ -180,13 +158,10 @@
     <string name="github_commit_result_hint">Commit details will appear here.</string>
     <string name="github_saved_connections_title">Saved Connections</string>
     <string name="github_saved_connections_subtitle">Tap a saved source to switch repository context quickly.</string>
-    <string name="main_menu_title">Quick actions</string>
-    <string name="main_menu_subtitle">Jump to the tools you use most.</string>
     <string name="main_menu_new_chat">New chat</string>
     <string name="main_menu_history">History</string>
     <string name="main_menu_tasks">Runs</string>
     <string name="main_menu_github">GitHub</string>
-    <string name="main_menu_commands">Commands</string>
     <string name="main_menu_settings">Settings</string>
     <string name="main_menu_about">About</string>
     <string name="about_title">About</string>
@@ -300,16 +275,10 @@
 
     <!-- Start Session bottom sheet -->
     <string name="start_session_title">Start New Session</string>
-    <string name="start_session_project_label">Project</string>
     <string name="start_session_project_hint">Select a project</string>
-    <string name="start_session_name_label">Session Name</string>
     <string name="start_session_name_hint">Enter session name</string>
-    <string name="start_session_task_label">Task (optional)</string>
     <string name="start_session_task_hint">Select a task (optional)</string>
     <string name="start_session_confirm">Start Session</string>
-    <string name="start_session_cancel">Cancel</string>
-    <string name="start_session_loading">Starting session…</string>
-    <string name="start_session_error">Could not start session. Please try again.</string>
 
     <!-- Common -->
     <string name="cancel">Cancel</string>
@@ -322,13 +291,11 @@
     <string name="checkpoints_title">Checkpoints</string>
     <string name="checkpoints_empty">No checkpoints available</string>
     <string name="checkpoints_load">Load</string>
-    <string name="checkpoints_delete">Delete</string>
     <string name="checkpoints_load_confirm_title">Load Checkpoint</string>
     <string name="checkpoints_load_confirm_message">Restore session to checkpoint \"%s\"?</string>
     <string name="checkpoints_load_success">Checkpoint loaded</string>
     <string name="checkpoints_load_failed">Could not load checkpoint</string>
     <string name="checkpoints_delete_success">Checkpoint deleted</string>
-    <string name="checkpoints_delete_failed">Could not delete checkpoint</string>
     <string name="checkpoints_undo">Undo</string>
     <string name="checkpoints_batch_delete">Delete Selected</string>
     <string name="checkpoints_steps">%d steps</string>
@@ -363,7 +330,6 @@
 
     <!-- Phase 2.3: Sessions enhancements -->
     <string name="sessions_load_more">Load more</string>
-    <string name="sessions_filter_project">Project: %1$s</string>
     <string name="sessions_filter_all_projects">All projects</string>
     <string name="session_summary_progress">Task progress</string>
     <string name="session_summary_recent_logs">Recent logs</string>
@@ -374,20 +340,21 @@
     <string name="connection_status_checking">Checking…</string>
 
     <!-- Session detail / log stream -->
-    <string name="log_stream_reconnecting">Reconnecting…</string>
-    <string name="log_stream_offline">Offline — last 10 logs shown</string>
-    <string name="session_stop">Stop</string>
-    <string name="session_pause">Pause</string>
-    <string name="session_resume_label">Resume</string>
-    <string name="session_checkpoints">Checkpoints</string>
 
     <!-- Task list / filter -->
     <string name="filter_all">All</string>
-    <string name="filter_pending">Pending</string>
     <string name="filter_running">Running</string>
     <string name="filter_done">Done</string>
     <string name="filter_failed">Failed</string>
     <string name="filter_paused">Paused</string>
-    <string name="task_sequence_indicator">%1$d of %2$d</string>
 
+    <string name="settings_saved">Settings saved</string>
+    <string name="chat_needs_gateway">Chat needs a Gateway Token</string>
+    <string name="connection_needed">Enter the Gateway, Orchestrator, or both</string>
+    <string name="credentials_lost_title">Enter your keys again</string>
+    <string name="credentials_lost_message">Android can no longer decrypt the saved keys of this app. The addresses are still there. Enter the Gateway Token and the API keys again, then save.</string>
+    <string name="credentials_not_stored">Android could not encrypt the keys, so they were not saved. Restart the phone and try again.</string>
+    <string name="unencrypted_title">Connection without encryption</string>
+    <string name="unencrypted_message">%1$s\n\nThis address does not use https. Everyone on the way can read your key and your data, also in a home or company network.\n\nAllow it only if the connection is protected in another way, for example by Tailscale or another VPN, or if you trust the whole network.</string>
+    <string name="unencrypted_allow">Allow this address</string>
 </resources>

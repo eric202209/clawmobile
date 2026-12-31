@@ -3,7 +3,6 @@ package com.user.service
 import com.user.data.BackendSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
@@ -18,7 +17,7 @@ class GatewayHealthChecker(
     suspend fun check(settings: BackendSettings, token: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val client = OkHttpClient.Builder()
+                val client = Transport.client.newBuilder()
                     .connectTimeout(timeoutSeconds, TimeUnit.SECONDS)
                     .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
                     .callTimeout(timeoutSeconds, TimeUnit.SECONDS)

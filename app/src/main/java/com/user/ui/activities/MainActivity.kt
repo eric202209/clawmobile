@@ -106,8 +106,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (prefsManager.gatewayToken.isEmpty()) {
-            Toast.makeText(this, "Please enter your Gateway Token", Toast.LENGTH_LONG).show()
-            startActivity(Intent(this, SettingsActivity::class.java))
+            val chatRequested = intent.hasExtra("session_id") || intent.hasExtra(EXTRA_PREFILL_MESSAGE)
+            if (prefsManager.isOrchestratorConfigured() && !chatRequested) {
+                startActivity(Intent(this, TaskListActivity::class.java))
+            } else {
+                Toast.makeText(
+                    this,
+                    if (chatRequested) R.string.chat_needs_gateway else R.string.connection_needed,
+                    Toast.LENGTH_LONG
+                ).show()
+                startActivity(Intent(this, SettingsActivity::class.java))
+            }
             finish()
             return
         }
@@ -130,7 +139,6 @@ class MainActivity : AppCompatActivity() {
             supportActionBar?.title = getString(R.string.toolbar_title)
             viewModel.startNewSession()
             requestNotificationPermission()
-            viewModel.stopService(this)
         }
 
         applyToolbarIconTints()
@@ -139,14 +147,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        viewModel.stopService(this)
         viewModel.connect()
     }
 
     override fun onStop() {
         super.onStop()
         viewModel.disconnect()
-        viewModel.stopService(this)
     }
 
     override fun onNewIntent(intent: Intent) {

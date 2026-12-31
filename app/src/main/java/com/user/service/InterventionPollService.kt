@@ -19,11 +19,12 @@ class InterventionPollService(
 ) : CoroutineWorker(appContext, params) {
 
     private val prefs = PrefsManager(appContext)
-    private val client = OrchestratorApiClient(prefs, prefs.gatewayToken)
+    private val client = OrchestratorApiClient(prefs)
     private val notificationManager =
         appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
     override suspend fun doWork(): Result {
+        if (!prefs.isOrchestratorConfigured()) return Result.success()
         ensureNotificationChannel()
 
         val sessions = client.listSessions(status = "awaiting_input").getOrNull() ?: return Result.success()

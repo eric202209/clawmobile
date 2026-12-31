@@ -2,7 +2,6 @@ package com.user.service
 
 import android.util.Log
 import com.google.gson.Gson
-import com.user.data.PrefsManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -10,8 +9,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -25,7 +22,7 @@ data class LogEntry(
     val timestamp: String = ""
 )
 
-class WebSocketManager(private val prefs: PrefsManager) {
+class WebSocketManager(private val endpoint: OrchestratorEndpoint) {
 
     private companion object {
         const val TAG = "WebSocketManager"
@@ -34,7 +31,7 @@ class WebSocketManager(private val prefs: PrefsManager) {
         const val MAX_ATTEMPTS = 5
     }
 
-    private val client = OkHttpClient.Builder()
+    private val client = Transport.client.newBuilder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.SECONDS) // no read timeout for streaming
         .build()
@@ -49,32 +46,19 @@ class WebSocketManager(private val prefs: PrefsManager) {
     private val connected = AtomicBoolean(false)
     private val attemptCount = AtomicInteger(0)
     private var reconnectJob: Job? = null
+    @Volatile private var stopped = false
 
     var onReconnecting: ((attempt: Int) -> Unit)? = null
     var onMaxAttemptsReached: (() -> Unit)? = null
 
     fun connect(sessionId: String) {
+        stopped = false
         attemptCount.set(0)
         doConnect(sessionId)
     }
 
     private fun doConnect(sessionId: String) {
-        val rawBase = prefs.orchestratorServerUrl.trim().trimEnd('/')
-        val base = when {
-            rawBase.endsWith("/api/v1/mobile") -> rawBase.removeSuffix("/api/v1/mobile")
-            rawBase.endsWith("/api/v1") -> rawBase.removeSuffix("/api/v1")
-            rawBase.endsWith("/mobile") -> rawBase.removeSuffix("/mobile")
-            else -> rawBase
-        }
-        val wsBase = base.replace("http://", "ws://").replace("https://", "wss://")
-        val apiKey = prefs.orchestratorApiKey.ifBlank { prefs.gatewayToken }
-        val url = "$wsBase/api/v1/mobile/sessions/$sessionId/logs/stream"
-
-        Log.d(TAG, "Connecting to WebSocket: $url")
-        val request = Request.Builder()
-            .url(url)
-            .addHeader("X-OpenClaw-API-Key", apiKey)
-            .build()
+        val request = endpoint.request("sessions/$sessionId/logs/stream").build()
 
         webSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
@@ -97,7 +81,7 @@ class WebSocketManager(private val prefs: PrefsManager) {
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
                 Log.w(TAG, "WebSocket failure: ${t.message}")
                 connected.set(false)
-                scheduleReconnect(sessionId)
+                if (!stopped) scheduleReconnect(sessionId)
             }
         })
     }
@@ -119,6 +103,7 @@ class WebSocketManager(private val prefs: PrefsManager) {
     }
 
     fun disconnect() {
+        stopped = true
         reconnectJob?.cancel()
         webSocket?.close(1000, "Lifecycle stop")
         webSocket = null

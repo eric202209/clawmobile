@@ -29,12 +29,7 @@ class GatewaySessionSummaryActivity : AppCompatActivity() {
         sessionName = intent.getStringExtra("session_name").orEmpty().ifBlank { "Session #$sessionId" }
 
         val app = application as ClawMobileApplication
-        if (app.prefsManager.isOrchestratorConfigured()) {
-            client = OrchestratorApiClient(
-                prefs = app.prefsManager,
-                gatewayToken = app.prefsManager.gatewayToken
-            )
-        }
+        client = app.orchestratorClient()
 
         setSupportActionBar(binding.toolbar)
         supportActionBar?.title = sessionName

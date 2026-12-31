@@ -14,20 +14,9 @@ class GitHubIntegrationManager(
     private val githubToken: String,
     private val githubApiUrl: String = "https://api.github.com"
 ) {
-    private val client = OkHttpClient()
+    // GitHub redirects renamed repositories; OkHttp drops the token for another host.
+    private val client = Transport.client.newBuilder().followRedirects(true).build()
     private val normalizedApiUrl = githubApiUrl.trimEnd('/')
-
-    /**
-     * GitHub repository info
-     */
-    data class RepoInfo(
-        val full_name: String,
-        val description: String?,
-        val html_url: String,
-        val language: String?,
-        val stars: Int,
-        val forks: Int
-    )
 
     /**
      * GitHub Pull Request
@@ -71,54 +60,6 @@ class GitHubIntegrationManager(
     )
 
     /**
-     * Check if GitHub is configured
-     */
-    fun isConfigured(): Boolean = githubToken.isNotBlank()
-
-    /**
-     * Get repositories from GitHub
-     */
-    suspend fun getRepositories(owner: String? = null): List<RepoInfo> = withContext(Dispatchers.IO) {
-        try {
-            val targetOwner = owner ?: getAuthenticatedUser()
-            val url = if (owner != null) {
-                "$normalizedApiUrl/users/$owner/repos"
-            } else {
-                "$normalizedApiUrl/user/repos"
-            }
-
-            val request = Request.Builder()
-                .url(url)
-                .header("Authorization", "token $githubToken")
-                .header("Accept", "application/vnd.github.v3+json")
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext emptyList()
-
-                val body = response.body?.string() ?: return@withContext emptyList()
-                val jsonArray = org.json.JSONArray(body)
-                val repos = mutableListOf<RepoInfo>()
-
-                for (i in 0 until jsonArray.length()) {
-                    val repo = jsonArray.getJSONObject(i)
-                    repos.add(RepoInfo(
-                        full_name = repo.optString("full_name", ""),
-                        description = repo.optString("description"),
-                        html_url = repo.optString("html_url", ""),
-                        language = repo.optString("language"),
-                        stars = repo.optInt("stargazers_count", 0),
-                        forks = repo.optInt("forks_count", 0)
-                    ))
-                }
-                repos
-            }
-        } catch (e: Exception) {
-            emptyList()
-        }
-    }
-
-    /**
      * Get open pull requests for a repository
      */
     suspend fun getPullRequests(owner: String, repo: String, state: String = "open"): List<PullRequest> =
@@ -157,41 +98,6 @@ class GitHubIntegrationManager(
                 }
             } catch (e: Exception) {
                 emptyList()
-            }
-        }
-
-    /**
-     * Get issue details
-     */
-    suspend fun getIssue(owner: String, repo: String, issueNumber: Int): Issue? =
-        withContext(Dispatchers.IO) {
-            try {
-                val url = "$normalizedApiUrl/repos/$owner/$repo/issues/$issueNumber"
-                val request = Request.Builder()
-                    .url(url)
-                    .header("Authorization", "token $githubToken")
-                    .header("Accept", "application/vnd.github.v3+json")
-                    .build()
-
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) return@withContext null
-
-                    val body = response.body?.string() ?: return@withContext null
-                    val json = JSONObject(body)
-                    val userObj = json.optJSONObject("user")
-
-                    Issue(
-                        number = json.optInt("number"),
-                        title = json.optString("title", ""),
-                        state = json.optString("state", ""),
-                        html_url = json.optString("html_url", ""),
-                        user = userObj?.optString("login", "unknown") ?: "unknown",
-                        created_at = json.optString("created_at", ""),
-                        body = json.optString("body")
-                    )
-                }
-            } catch (e: Exception) {
-                null
             }
         }
 
@@ -274,69 +180,5 @@ class GitHubIntegrationManager(
         }
     }
 
-    /**
-     * Get authenticated user
-     */
-    suspend fun getAuthenticatedUser(): String = withContext(Dispatchers.IO) {
-        try {
-            val url = "$normalizedApiUrl/user"
-            val request = Request.Builder()
-                .url(url)
-                .header("Authorization", "token $githubToken")
-                .header("Accept", "application/vnd.github.v3+json")
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext ""
-                val body = response.body?.string() ?: return@withContext ""
-                JSONObject(body).optString("login", "")
-            }
-        } catch (e: Exception) {
-            ""
-        }
-    }
-
-    /**
-     * Format GitHub data for chat display
-     */
-    fun formatPrList(prs: List<PullRequest>): String {
-        if (prs.isEmpty()) return "No pull requests found."
-
-        val sb = StringBuilder("### Pull Requests\n\n")
-        for (pr in prs) {
-            val draftBadge = if (pr.draft) "[DRAFT] " else ""
-            sb.append("• **#${pr.number}** $draftBadge${pr.title}\n")
-            sb.append("  - Author: @${pr.user} | State: ${pr.state}\n")
-            sb.append("  - Changes: +${pr.additions}/-${pr.deletions}\n")
-            sb.append("  - ${pr.html_url}\n\n")
-        }
-        return sb.toString()
-    }
-
-    fun formatIssue(issue: Issue): String {
-        return """
-            ### Issue #${issue.number}: ${issue.title}
-            - **State:** ${issue.state}
-            - **Author:** @${issue.user}
-            - **Created:** ${issue.created_at}
-            - **URL:** ${issue.html_url}
-            ${if (!issue.body.isNullOrBlank()) "- **Body:**\n${issue.body.trim()}\n" else ""}
-        """.trimIndent()
-    }
-
-    fun formatCommit(commit: Commit): String {
-        return """
-            ### Commit `$commit.sha`
-            - **Message:** ${commit.message.split('\n').firstOrNull() ?: ""}
-            - **Author:** ${commit.author ?: "Unknown"}
-            - **Changes:** +${commit.additions}/-${commit.deletions}
-            - **URL:** ${commit.html_url}
-        """.trimIndent()
-    }
-
     data class SearchResult(val issues: List<Issue>)
-
-    companion object {
-        const val TAG = "GitHubIntegration"
-    }
 }

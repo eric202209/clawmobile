@@ -134,34 +134,10 @@ class TaskListActivity : AppCompatActivity() {
     }
 
     private fun setupViewModel() {
-        val sessionId = intent.getStringExtra("session_id") ?: ""
         val app = application as ClawMobileApplication
         prefsManager = app.prefsManager
-
-        // Log configuration status for debugging
-        Log.d("TaskListActivity", "Session ID: '$sessionId'")
-        Log.d("TaskListActivity", "Orchestrator configured: ${prefsManager.isOrchestratorConfigured()}")
-        if (prefsManager.isOrchestratorConfigured()) {
-            Log.d("TaskListActivity", "Orchestrator URL: ${prefsManager.orchestratorServerUrl}")
-            Log.d("TaskListActivity", "Gateway token length: ${prefsManager.gatewayToken.length}")
-        }
-
-        // Create Orchestrator API client if configured
-        if (prefsManager.isOrchestratorConfigured()) {
-            orchestratorApiClient = OrchestratorApiClient(
-                prefs = prefsManager,
-                gatewayToken = prefsManager.gatewayToken
-            )
-            Log.d("TaskListActivity", "OrchestratorApiClient created successfully")
-        } else {
-            Log.w("TaskListActivity", "Orchestrator not configured - will use local tasks only")
-        }
-
-        val factory = TaskViewModelFactory(
-            repository = app.repository,
-            sessionId = sessionId,
-            orchestratorClient = orchestratorApiClient
-        )
+        orchestratorApiClient = app.orchestratorClient()
+        val factory = TaskViewModelFactory(orchestratorApiClient)
         viewModel = ViewModelProvider(this, factory)[TaskViewModel::class.java]
         renderDiagnosticsCard()
     }
@@ -181,9 +157,6 @@ class TaskListActivity : AppCompatActivity() {
 
     private fun setupRecyclerView() {
         taskAdapter = TaskAdapter(
-            onApproveClick = { task -> approveTask(task) },
-            onRejectClick = { task -> rejectTask(task) },
-            onStartClick = { task -> startTask(task) },
             onViewClick = { task -> viewTaskDetails(task) },
             onLongPress = { task ->
                 CommandAssist.showTaskActions(this, task.taskId, task.title)
@@ -238,14 +211,10 @@ class TaskListActivity : AppCompatActivity() {
                 Log.d("TaskListActivity", "No tasks loaded - checking for database access issues")
                 binding.emptyView.visibility = TextView.VISIBLE
 
-                // Show empty state view with custom text if database might be inaccessible
-                val sessionId = intent.getStringExtra("session_id") ?: ""
-                val emptyText = when {
-                    sessionId.isBlank() && orchestratorApiClient == null ->
-                        "Orchestrator not configured. Please configure it in Settings."
-                    sessionId.isBlank() ->
-                        "No tasks found from Orchestrator. Check if the backend is running and accessible."
-                    else -> "No tasks found for this session. Tasks may not have been created yet, or there could be a database access issue."
+                val emptyText = if (orchestratorApiClient == null) {
+                    "Orchestrator not configured. Please configure it in Settings."
+                } else {
+                    "No tasks found from Orchestrator. Check if the backend is running and accessible."
                 }
                 (binding.emptyView as TextView).text = emptyText
             }
@@ -449,7 +418,6 @@ class TaskListActivity : AppCompatActivity() {
     }
 
     private fun buildDiagnosticsSnapshot(): DiagnosticsSnapshot {
-        val gatewayConfigured = prefsManager.gatewayToken.isNotBlank()
         val orchestratorConfigured = prefsManager.isOrchestratorConfigured()
         val activeSessions = latestDashboardStats?.sessions?.active ?: 0
         val issue = lastDiagnosticsMessage?.trim()
@@ -458,17 +426,8 @@ class TaskListActivity : AppCompatActivity() {
             return DiagnosticsSnapshot(
                 state = ControlPlaneState.NOT_CONFIGURED,
                 title = "Setup needed",
-                details = "Connect ClawMobile to Gateway and Orchestrator in Settings.",
+                details = "Connect ClawMobile to Orchestrator in Settings.",
                 help = "You can still browse local tasks, search, and use pinned items.\nLive project updates and recovery actions will appear after setup."
-            )
-        }
-
-        if (!gatewayConfigured) {
-            return DiagnosticsSnapshot(
-                state = ControlPlaneState.NOT_CONFIGURED,
-                title = "Gateway token missing",
-                details = "Add the shared token in Settings to enable live control.",
-                help = "You can still browse saved task data.\nCommands, session actions, and live sync need the shared token."
             )
         }
 
@@ -897,29 +856,9 @@ class TaskListActivity : AppCompatActivity() {
         })
     }
 
-    private fun approveTask(task: Task) {
-        viewModel.approveTask(task.taskId)
-    }
-
-    private fun rejectTask(task: Task) {
-        AlertDialog.Builder(this)
-            .setTitle("Reject Task")
-            .setMessage("Enter reason for rejection (optional):")
-            .setPositiveButton("Reject") { _, _ ->
-                viewModel.rejectTask(task.taskId, null)
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun startTask(task: Task) {
-        viewModel.startTask(task.taskId)
-    }
-
     private fun viewTaskDetails(task: Task) {
         val intent = Intent(this, TaskDetailActivity::class.java).apply {
             putExtra("task_id", task.taskId)
-            putExtra("session_id", this@TaskListActivity.intent.getStringExtra("session_id"))
         }
         startActivity(intent)
     }
@@ -935,18 +874,13 @@ class TaskListActivity : AppCompatActivity() {
                 finish()
                 true
             }
+            R.id.action_settings -> {
+                startActivity(Intent(this, com.user.ui.activities.SettingsActivity::class.java))
+                true
+            }
             R.id.action_refresh -> {
-                val usingOrchestrator = orchestratorApiClient != null && prefsManager.isOrchestratorConfigured()
-
-                if (usingOrchestrator) {
-                    // Refresh from Orchestrator API
-                    viewModel.refreshAll()
-                    Snackbar.make(binding.root, "Syncing with Orchestrator...", Snackbar.LENGTH_SHORT).show()
-                } else {
-                    // Just refresh local data
-                    viewModel.loadTasks()
-                    Snackbar.make(binding.root, "Refreshing tasks (local)...", Snackbar.LENGTH_SHORT).show()
-                }
+                viewModel.refreshAll()
+                Snackbar.make(binding.root, "Syncing with Orchestrator...", Snackbar.LENGTH_SHORT).show()
                 true
             }
             else -> super.onOptionsItemSelected(item)

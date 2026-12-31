@@ -3,6 +3,8 @@ package com.user.service
 import android.content.Context
 import android.util.Base64
 import android.util.Log
+import com.user.data.CredentialStore
+import com.user.data.LegacyCredentials
 import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator
@@ -15,13 +17,14 @@ import org.bouncycastle.jce.provider.BouncyCastleProvider
 
 /**
  * Manages Ed25519 keys for device identification and gateway authentication.
- * Uses BouncyCastle to ensure consistent behavior across different Android versions
- * and to avoid issues with the Android KeyStore provider.
+ * Uses BouncyCastle, because the Android Keystore signs with Ed25519 only on new
+ * versions. The Keystore protects the stored private key instead.
  */
 class Ed25519Manager(context: Context) {
 
     private val prefs = context.getSharedPreferences("ed25519_prefs", Context.MODE_PRIVATE)
-    private lateinit var keyPair: KeyPair
+    private val credentials = CredentialStore.get(context)
+    private val keyPair: KeyPair = loadOrGenerate()
 
     companion object {
         private const val TAG = "Ed25519Manager"
@@ -31,19 +34,6 @@ class Ed25519Manager(context: Context) {
             // Ensure BouncyCastle is registered and preferred for our operations
             Security.removeProvider("BC")
             Security.addProvider(bcProvider)
-        }
-    }
-
-    init {
-        try {
-            keyPair = loadOrGenerate()
-        } catch (e: Exception) {
-            Log.e(TAG, "Critical failure in key initialization", e)
-            // Fallback to a standard EC key if Ed25519 is completely unavailable,
-            // though this will likely cause authentication failures with the gateway.
-            val kpg = KeyPairGenerator.getInstance("EC")
-            kpg.initialize(256)
-            keyPair = kpg.generateKeyPair()
         }
     }
 
@@ -64,14 +54,6 @@ class Ed25519Manager(context: Context) {
             val digest = MessageDigest.getInstance("SHA-256").digest(raw)
             return digest.joinToString("") { "%02x".format(it) }
         }
-
-    fun persistDeviceId() {
-        prefs.edit().putString("device_id_paired", deviceId).apply()
-    }
-
-    fun isPaired(): Boolean {
-        return prefs.getString("device_id_paired", null) != null
-    }
 
     fun sign(payload: String): String {
         val sig = try {
@@ -107,18 +89,19 @@ class Ed25519Manager(context: Context) {
     }
 
     private fun loadOrGenerate(): KeyPair {
-        val savedPriv = prefs.getString("priv", null)
-        val savedPub  = prefs.getString("pub",  null)
-        if (savedPriv != null && savedPub != null) {
-            val privBytes = Base64.decode(savedPriv, Base64.DEFAULT)
-            val pubBytes  = Base64.decode(savedPub,  Base64.DEFAULT)
-
+        val savedPriv = credentials.get(LegacyCredentials.DEVICE_KEY)
+            .ifEmpty { prefs.getString("priv", "") ?: "" }
+        val savedPub = prefs.getString("pub", null)
+        if (savedPriv.isEmpty() && credentials.has(LegacyCredentials.DEVICE_KEY)) {
+            // The Keystore does not answer now. Keep the paired identity for the next start.
+            return generate()
+        }
+        if (savedPriv.isNotEmpty() && savedPub != null) {
             return try {
-                // Try to load using BouncyCastle specifically
                 val f = KeyFactory.getInstance("Ed25519", bcProvider)
                 KeyPair(
-                    f.generatePublic(X509EncodedKeySpec(pubBytes)),
-                    f.generatePrivate(PKCS8EncodedKeySpec(privBytes))
+                    f.generatePublic(X509EncodedKeySpec(Base64.decode(savedPub, Base64.DEFAULT))),
+                    f.generatePrivate(PKCS8EncodedKeySpec(Base64.decode(savedPriv, Base64.DEFAULT)))
                 )
             } catch (e: Exception) {
                 Log.w(TAG, "Saved keys invalid or incompatible, generating new ones")
@@ -128,27 +111,19 @@ class Ed25519Manager(context: Context) {
         return generateAndSave()
     }
 
+    private fun generate(): KeyPair =
+        KeyPairGenerator.getInstance("Ed25519", bcProvider).generateKeyPair()
+
+    /** If the private key cannot be encrypted, the identity lasts only until the app ends. */
     private fun generateAndSave(): KeyPair {
-        val kp = try {
-            // Try generating with BC using both "Ed25519" and "EdDSA" names
-            try {
-                KeyPairGenerator.getInstance("Ed25519", bcProvider).generateKeyPair()
-            } catch (e: Exception) {
-                KeyPairGenerator.getInstance("EdDSA", bcProvider).generateKeyPair()
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "BC Ed25519 keygen failed: ${e.message}")
-            // DO NOT fall back to system provider's Ed25519 without provider instance
-            // as it often returns a KeyStore generator that requires complex initialization.
-            throw e
+        val pair = generate()
+        val private = Base64.encodeToString(pair.private.encoded, Base64.DEFAULT)
+        if (credentials.set(LegacyCredentials.DEVICE_KEY, private)) {
+            prefs.edit()
+                .remove("priv")
+                .putString("pub", Base64.encodeToString(pair.public.encoded, Base64.DEFAULT))
+                .apply()
         }
-
-        // Save to prefs for persistence
-        prefs.edit()
-            .putString("priv", Base64.encodeToString(kp.private.encoded, Base64.DEFAULT))
-            .putString("pub",  Base64.encodeToString(kp.public.encoded,  Base64.DEFAULT))
-            .apply()
-
-        return kp
+        return pair
     }
 }

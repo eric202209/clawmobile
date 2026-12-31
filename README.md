@@ -53,11 +53,14 @@ A native Android client for [OpenClaw](https://github.com/openclaw/openclaw) and
 app/src/main/java/com/user/
 ├── data/
 │   ├── OrchestratorModels.kt   # All Orchestrator API response models
-│   ├── PrefsManager.kt         # Server URL, API key, gateway token, prefs
+│   ├── PrefsManager.kt         # Server URLs and prefs
+│   ├── CredentialStore.kt      # Keys and tokens, encrypted with the Android Keystore
 │   └── ...                     # Room entities, DAOs, database
 ├── repository/
 │   └── ChatRepository.kt
 ├── service/
+│   ├── Transport.kt                # Connection rules: https, or http with permission
+│   ├── OrchestratorEndpoint.kt     # Address and key for REST, logs, and events
 │   ├── OrchestratorApiClient.kt    # All Orchestrator REST calls
 │   ├── WebSocketManager.kt         # Live log streaming with reconnect
 │   ├── InterventionPollService.kt  # WorkManager background poller
@@ -101,7 +104,7 @@ ClawMobile
            └── Replan flow
 ```
 
-Both connections run through Tailscale or LAN. They are independent — the Gateway token is for chat; the Orchestrator URL + API key are for session control.
+Both connections run through Tailscale or LAN. They are independent — the Gateway token is for chat; the Orchestrator URL + API key are for session control. You can use only one of them.
 
 ### Gateway provider status
 
@@ -137,6 +140,10 @@ Orchestrator URL: http://192.xxx.x.xx:8080
 Gateway URL:      http://192.xxx.x.xx:18789
 ```
 
+**Encryption**
+
+Prefer `https://` addresses. The certificate must be one that Android trusts, for example from `tailscale serve`. For an `http://` address the app asks once before it sends your key: a private address alone does not encrypt anything, but Tailscale and an SSH tunnel do.
+
 ### Get Credentials
 
 **Gateway token:**
@@ -146,7 +153,7 @@ cat ~/.openclaw/openclaw.json
 ```
 
 **Orchestrator API key:**  
-Settings → API Keys in the Orchestrator dashboard.
+The mobile API key in the Settings of the Orchestrator dashboard. The dashboard never shows a stored key again; set your own there if you do not have it.
 
 ### Build & Run
 
@@ -159,7 +166,7 @@ Or **Run → Run 'app'** in Android Studio.
 
 ### First Launch
 
-1. App opens Settings if no token is set
+1. App opens Settings if nothing is set
 2. Enter Gateway URL + Token → Save (for chat)
 3. Enter Orchestrator URL + API Key → Save (for session control)
 4. First Gateway connection shows **Device Pairing Required**:
@@ -177,6 +184,8 @@ openclaw gateway call device.pair.approve --params '{"requestId":"<id>"}' --json
 | Pairing required on every launch | Use real device (emulator clears data on restart) |
 | `Software caused connection abort` | Add `-o ServerAliveInterval=30` to SSH tunnel |
 | Orchestrator sessions not loading | Verify Orchestrator URL and API key in Settings |
+| "The connection … is not encrypted" | Save the address in Settings and allow it, or use https |
+| "Enter your keys again" | Android lost the key that decrypts them; enter the token and API key again |
 | Intervention notifications not firing | Check that POST_NOTIFICATIONS permission is granted |
 | KSP build errors | Ensure KSP version prefix matches Kotlin version in `libs.versions.toml` |
 | `Cannot resolve symbol` | File → Invalidate Caches / Restart |
@@ -191,6 +200,7 @@ openclaw gateway call device.pair.approve --params '{"requestId":"<id>"}' --json
 ## Privacy
 
 - All messages stored locally on device via Room
+- Keys and tokens are encrypted with the Android Keystore and left out of backups
 - No analytics, no cloud sync, no third-party SDKs
 - Only outbound connections are to your own OpenClaw and Orchestrator servers
 

@@ -36,9 +36,7 @@ class StartSessionBottomSheet : BottomSheetDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
 
         val app = requireActivity().application as ClawMobileApplication
-        if (app.prefsManager.isOrchestratorConfigured()) {
-            orchestratorClient = OrchestratorApiClient(app.prefsManager, app.prefsManager.gatewayToken)
-        }
+        orchestratorClient = app.orchestratorClient()
 
         binding.cancelButton.setOnClickListener { dismiss() }
         binding.confirmButton.setOnClickListener { onConfirm() }

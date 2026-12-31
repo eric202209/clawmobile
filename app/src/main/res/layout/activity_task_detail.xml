@@ -158,27 +158,6 @@
             android:orientation="horizontal">
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/approveButton"
-                style="@style/Widget.OpenClaw.Button.Primary"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="@dimen/space_xs"
-                android:layout_weight="1"
-                android:text="APPROVE"
-                android:visibility="gone" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/rejectButton"
-                style="@style/Widget.OpenClaw.Button.Danger"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="@dimen/space_xs"
-                android:layout_marginEnd="@dimen/space_xs"
-                android:layout_weight="1"
-                android:text="REJECT"
-                android:visibility="gone" />
-
-            <com.google.android.material.button.MaterialButton
                 android:id="@+id/openSessionButton"
                 style="@style/Widget.OpenClaw.Button.Secondary"
                 android:layout_width="0dp"

@@ -25,7 +25,7 @@ class StatusMonitorWorker(
 
     override suspend fun doWork(): Result {
         if (!prefs.gatewayAlertsEnabled) return Result.success()
-        val settings = GatewaySettingsResolver.resolve(applicationContext)
+        val settings = GatewaySettingsResolver.resolve(prefs)
         if (settings.token.isEmpty()) return Result.success()
 
         val wasHealthy = prefs.lastGatewayHealthy

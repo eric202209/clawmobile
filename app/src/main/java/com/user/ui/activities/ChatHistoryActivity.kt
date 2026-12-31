@@ -41,11 +41,6 @@ class ChatHistoryActivity : AppCompatActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        viewModel.refresh()
-    }
-
     private fun openSession(session: ChatSession) {
         startActivity(
             Intent(this, MainActivity::class.java).apply {

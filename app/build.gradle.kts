@@ -18,9 +18,6 @@ val defaultServerUrl =
         .replace("\\", "\\\\")
         .replace("\"", "\\\"")
 
-val mobileGatewayApiKey =
-    localProperties.getProperty("mobile_gateway_api_key") ?: ""
-
 android {
     namespace = "com.user"
     compileSdk = 35
@@ -33,11 +30,6 @@ android {
         versionName = "1.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "DEFAULT_SERVER_URL", "\"$defaultServerUrl\"")
-        if (mobileGatewayApiKey.isNotEmpty()) {
-            buildConfigField("String", "MOBILE_GATEWAY_API_KEY", "\"${mobileGatewayApiKey}\"")
-        } else {
-            buildConfigField("String", "MOBILE_GATEWAY_API_KEY", "\"\"")
-        }
     }
 
     buildTypes {
@@ -106,7 +98,6 @@ dependencies {
     implementation(libs.bouncycastle)
     implementation(libs.work.runtime.ktx)
     implementation(libs.work.runtime)
-    implementation(libs.datastore.preferences)
     implementation(libs.snakeyaml)
     implementation(libs.swiperefreshlayout)
 

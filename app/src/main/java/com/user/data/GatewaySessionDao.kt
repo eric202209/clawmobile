@@ -12,12 +12,6 @@ interface GatewaySessionDao {
     @Query("SELECT * FROM gateway_sessions ORDER BY lastActivity DESC LIMIT :limit OFFSET :offset")
     suspend fun getPage(limit: Int, offset: Int): List<GatewaySession>
 
-    @Query(
-        "SELECT * FROM gateway_sessions WHERE lower(status) = lower(:status) " +
-            "ORDER BY lastActivity DESC LIMIT :limit OFFSET :offset"
-    )
-    suspend fun getPageByStatus(status: String, limit: Int, offset: Int): List<GatewaySession>
-
     @Query("SELECT COUNT(*) FROM gateway_sessions")
     suspend fun count(): Int
 

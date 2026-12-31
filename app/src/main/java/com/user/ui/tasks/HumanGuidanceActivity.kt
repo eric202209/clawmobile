@@ -38,9 +38,7 @@ class HumanGuidanceActivity : AppCompatActivity() {
         projectName = intent.getStringExtra("project_name") ?: "Project"
 
         val app = application as ClawMobileApplication
-        if (app.prefsManager.isOrchestratorConfigured()) {
-            client = OrchestratorApiClient(app.prefsManager, app.prefsManager.gatewayToken)
-        }
+        client = app.orchestratorClient()
 
         setSupportActionBar(binding.toolbar)
         supportActionBar?.title = "Guidance — $projectName"

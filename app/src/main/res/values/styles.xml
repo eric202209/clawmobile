@@ -2,24 +2,8 @@
 <resources>
 
     <!-- App Theme -->
-    <style name="AppTheme" parent="Theme.MaterialComponents.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/primary</item>
-        <item name="colorPrimaryVariant">@color/primary_dark</item>
-        <item name="colorSecondary">@color/accent</item>
-
-        <item name="android:colorBackground">@color/background</item>
-        <item name="colorSurface">@color/surface</item>
-
-        <item name="android:textColorPrimary">@color/text_primary</item>
-        <item name="android:textColorSecondary">@color/text_secondary</item>
-    </style>
 
     <!-- Toolbar -->
-    <style name="AppToolbar" parent="Widget.MaterialComponents.Toolbar">
-        <item name="android:background">@color/toolbar_color</item>
-        <item name="titleTextColor">@color/text_primary</item>
-        <item name="popupTheme">@style/ThemeOverlay.OpenClaw.PopupMenu</item>
-    </style>
 
     <style name="TextAppearance.OpenClaw.ToolbarTitle" parent="TextAppearance.Material3.TitleSmall">
         <item name="android:textSize">14sp</item>
@@ -66,20 +50,10 @@
         <item name="android:textColor">@color/text_secondary</item>
     </style>
 
-    <style name="TextAppearance.OpenClaw.BodyReadable" parent="TextAppearance.Material3.BodyLarge">
-        <item name="android:textSize">15sp</item>
-        <item name="android:textColor">@color/text_primary</item>
-        <item name="android:lineSpacingExtra">4dp</item>
-    </style>
-
     <style name="TextAppearance.OpenClaw.CodeReadable" parent="TextAppearance.Material3.BodyMedium">
         <item name="android:textSize">13sp</item>
         <item name="android:textColor">@color/text_primary</item>
         <item name="android:lineSpacingExtra">5dp</item>
-    </style>
-
-    <style name="TextAppearance.OpenClaw.NumericStat" parent="TextAppearance.Material3.HeadlineSmall">
-        <item name="android:textStyle">bold</item>
     </style>
 
     <style name="TextAppearance.OpenClaw.PopupMenuItem" parent="TextAppearance.AppCompat.Body1">
@@ -136,19 +110,6 @@
         <item name="cornerSizeBottomRight">18dp</item>
     </style>
 
-    <style name="Widget.OpenClaw.AttachmentAction" parent="Widget.MaterialComponents.Button.TextButton">
-        <item name="android:minHeight">48dp</item>
-        <item name="android:gravity">start|center_vertical</item>
-        <item name="android:paddingLeft">16dp</item>
-        <item name="android:paddingRight">16dp</item>
-        <item name="android:textAllCaps">false</item>
-        <item name="android:textColor">@color/text_primary</item>
-        <item name="backgroundTint">@android:color/transparent</item>
-        <item name="iconTint">@color/text_secondary</item>
-        <item name="iconGravity">textStart</item>
-        <item name="iconPadding">12dp</item>
-    </style>
-
     <style name="Widget.OpenClaw.Button.Primary" parent="Widget.MaterialComponents.Button">
         <item name="android:minHeight">@dimen/button_height</item>
         <item name="android:textAllCaps">false</item>
@@ -182,23 +143,6 @@
         <item name="cornerRadius">@dimen/radius_md</item>
         <item name="android:insetTop">0dp</item>
         <item name="android:insetBottom">0dp</item>
-    </style>
-
-    <style name="Widget.OpenClaw.InputField" parent="">
-        <item name="android:minHeight">@dimen/touch_target</item>
-        <item name="android:background">@drawable/bg_chat_input</item>
-        <item name="android:textColor">@color/text_primary</item>
-        <item name="android:textColorHint">@color/text_secondary</item>
-        <item name="android:paddingLeft">@dimen/space_lg</item>
-        <item name="android:paddingTop">@dimen/space_md</item>
-        <item name="android:paddingRight">@dimen/space_lg</item>
-        <item name="android:paddingBottom">@dimen/space_md</item>
-    </style>
-
-    <style name="Widget.OpenClaw.Card" parent="Widget.MaterialComponents.CardView">
-        <item name="cardBackgroundColor">@color/surface</item>
-        <item name="cardCornerRadius">@dimen/radius_md</item>
-        <item name="cardElevation">0dp</item>
     </style>
 
 </resources>

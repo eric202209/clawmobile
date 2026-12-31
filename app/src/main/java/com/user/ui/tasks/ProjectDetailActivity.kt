@@ -41,12 +41,7 @@ class ProjectDetailActivity : AppCompatActivity() {
         projectName = intent.getStringExtra("project_name") ?: "Project"
 
         val app = application as ClawMobileApplication
-        if (app.prefsManager.isOrchestratorConfigured()) {
-            orchestratorClient = OrchestratorApiClient(
-                prefs = app.prefsManager,
-                gatewayToken = app.prefsManager.gatewayToken
-            )
-        }
+        orchestratorClient = app.orchestratorClient()
 
         setSupportActionBar(binding.toolbar)
         supportActionBar?.title = if (projectId.isBlank()) getString(R.string.nav_projects) else projectName

@@ -2,7 +2,6 @@ package com.user.viewmodel
 
 import android.app.Application
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
@@ -15,11 +14,9 @@ import com.user.data.ChatMessage
 import com.user.data.ChatSession
 import com.user.data.MessageStatus
 import com.user.data.PrefsManager
-import com.user.repository.ChatRepository
 import com.user.service.AgentInfo
 import com.user.service.Ed25519Manager
 import com.user.service.GatewayClient
-import com.user.service.GatewayConnectionService
 import com.user.service.GatewayEvent
 import com.user.service.NetworkMonitor
 import com.user.util.ChatErrorMapper
@@ -41,13 +38,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as ClawMobileApplication
     private val prefs = PrefsManager(application)
 
-    private val repository = ChatRepository(
-        app.chatDao,
-        app.gitConnectionDao,
-        app.projectContextDao,
-        app.taskDao,
-        prefs
-    )
+    private val repository = app.repository
 
     private val ed25519 = Ed25519Manager(application)
     private val networkMonitor = NetworkMonitor(application)
@@ -110,17 +101,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.postValue(UiState.Success(it))
             }
         }
-    }
-
-    fun startService(context: Context) {
-        val intent = Intent(context, GatewayConnectionService::class.java)
-        context.startForegroundService(intent)
-        connect()
-    }
-
-    fun stopService(context: Context) {
-        val intent = Intent(context, GatewayConnectionService::class.java)
-        context.stopService(intent)
     }
 
     private fun observeNetwork() {

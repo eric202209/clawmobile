@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and lower. Keep equal to data_extraction_rules.xml. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="credentials.xml" />
+    <exclude domain="sharedpref" path="ed25519_prefs.xml" />
+    <exclude domain="file" path="datastore/" />
+</full-backup-content>

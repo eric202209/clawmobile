@@ -8,15 +8,11 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.user.ClawMobileApplication
-import com.user.data.GitConnection
-import com.user.data.GitConnectionDao
 import com.user.data.PrefsManager
 import com.user.databinding.ActivityGithubBinding
 import com.user.service.GitHubIntegrationManager
-import com.user.service.OrchestratorApiClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -26,10 +22,9 @@ import kotlinx.coroutines.withContext
 class GitHubActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityGithubBinding
-    private lateinit var gitDao: GitConnectionDao
     private lateinit var prefs: PrefsManager
     private var gitManager: GitHubIntegrationManager? = null
-    private val connections = mutableListOf<GitConnection>()
+    private val connections = mutableListOf<RepoEntry>()
     private var currentRepo: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -41,7 +36,6 @@ class GitHubActivity : AppCompatActivity() {
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         title = getString(com.user.R.string.main_menu_github)
 
-        gitDao = (application as ClawMobileApplication).gitConnectionDao
         prefs = PrefsManager(this)
 
         val token = prefs.githubToken
@@ -80,24 +74,17 @@ class GitHubActivity : AppCompatActivity() {
     private fun setupRecyclerView() {
         binding.repoRecyclerView.apply {
             layoutManager = LinearLayoutManager(this@GitHubActivity)
-            adapter = RepoAdapter(connections) { gitConnection ->
-                currentRepo = gitConnection.defaultRepo
-                binding.repoInfo.text = "Selected: ${gitConnection.defaultRepo ?: "No repo selected"}"
-                Toast.makeText(this@GitHubActivity, "Selected: ${gitConnection.defaultRepo ?: "default"}", Toast.LENGTH_SHORT).show()
+            adapter = RepoAdapter(connections) { entry ->
+                currentRepo = entry.defaultRepo
+                binding.repoInfo.text = "Selected: ${entry.defaultRepo ?: "No repo selected"}"
+                Toast.makeText(this@GitHubActivity, "Selected: ${entry.defaultRepo ?: "default"}", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
     private fun loadConnections() {
         CoroutineScope(Dispatchers.IO).launch {
-            val allConnections = gitDao.getAllConnections().first().toMutableList()
-            if (allConnections.isEmpty()) {
-                buildFallbackConnections().forEach { fallback ->
-                    if (allConnections.none { it.id == fallback.id }) {
-                        allConnections.add(fallback)
-                    }
-                }
-            }
+            val allConnections = buildConnections()
 
             withContext(Dispatchers.Main) {
                 connections.clear()
@@ -117,43 +104,14 @@ class GitHubActivity : AppCompatActivity() {
         }
     }
 
-    private suspend fun buildFallbackConnections(): List<GitConnection> {
-        val fallbackConnections = mutableListOf<GitConnection>()
-
-        if (prefs.githubToken.isNotBlank()) {
-            fallbackConnections.add(
-                GitConnection(
-                    id = "github_default",
-                    platform = "GITHUB",
-                    apiUrl = prefs.githubApiUrl,
-                    token = prefs.githubToken,
-                    defaultRepo = prefs.githubDefaultRepo.ifBlank { null }
-                )
-            )
-        }
-
-        if (prefs.isOrchestratorConfigured()) {
-            val orchestratorClient = OrchestratorApiClient(prefs, prefs.gatewayToken)
-            orchestratorClient.getProjects().getOrNull()
-                ?.mapNotNull { project ->
-                    extractRepoPath(project.githubUrl)?.let { repoPath ->
-                        GitConnection(
-                            id = "orchestrator_${project.getProjectId()}",
-                            platform = "GITHUB",
-                            apiUrl = prefs.githubApiUrl,
-                            token = prefs.githubToken,
-                            defaultRepo = repoPath
-                        )
-                    }
-                }
-                ?.forEach { connection ->
-                    if (fallbackConnections.none { it.defaultRepo == connection.defaultRepo }) {
-                        fallbackConnections.add(connection)
-                    }
-                }
-        }
-
-        return fallbackConnections
+    /** The default repository, then the repositories of the Orchestrator projects. */
+    private suspend fun buildConnections(): List<RepoEntry> {
+        val default = prefs.githubToken.takeIf { it.isNotBlank() }
+            ?.let { listOf(prefs.githubDefaultRepo.ifBlank { null }) }.orEmpty()
+        val projects = (application as ClawMobileApplication).orchestratorClient()
+            ?.getProjects()?.getOrNull().orEmpty()
+            .mapNotNull { extractRepoPath(it.githubUrl) }
+        return (default + projects).distinct().map { RepoEntry(it, prefs.githubApiUrl) }
     }
 
     private fun extractRepoPath(githubUrl: String?): String? {
@@ -289,9 +247,11 @@ class GitHubActivity : AppCompatActivity() {
         return true
     }
 
+    data class RepoEntry(val defaultRepo: String?, val apiUrl: String)
+
     class RepoAdapter(
-        private val repos: List<GitConnection>,
-        private val onClick: (GitConnection) -> Unit
+        private val repos: List<RepoEntry>,
+        private val onClick: (RepoEntry) -> Unit
     ) : androidx.recyclerview.widget.RecyclerView.Adapter<RepoAdapter.RepoViewHolder>() {
 
         class RepoViewHolder(itemView: android.view.View) :

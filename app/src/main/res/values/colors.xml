@@ -3,7 +3,6 @@
     <color name="primary">#1F6FEB</color>
     <color name="primary_dark">#161B22</color>
     <color name="primary_container">#16345C</color>
-    <color name="accent">#238636</color>
 
     <color name="background">#0D1117</color>
     <color name="surface">#161B22</color>
@@ -15,9 +14,7 @@
     <color name="user_bubble">#1F6FEB</color>
     <color name="user_bubble_text">#E6EDF3</color>
     <color name="ai_bubble">#21262D</color>
-    <color name="ai_bubble_text">#E6EDF3</color>
 
-    <color name="input_background">#161B22</color>
     <color name="input_text">#E6EDF3</color>
 
     <color name="code_background">#161B22</color>
@@ -51,7 +48,6 @@
 
     <color name="blue_500">#2196F3</color>
     <color name="white">#FFFFFF</color>
-    <color name="black">#000000</color>
     <color name="card_text_primary">#E6EDF3</color>
     <color name="card_text_secondary">#9AA4AF</color>
 
@@ -66,7 +62,5 @@
     <color name="md3_surface">#161B22</color>
     <color name="md3_surface_variant">#21262D</color>
     <color name="md3_error">#F85149</color>
-    <color name="md3_on_error">#FFFFFF</color>
-    <color name="md3_error_container">#4A1F22</color>
     <color name="md3_outline">#3A4553</color>
 </resources>

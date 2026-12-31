@@ -1,25 +1,21 @@
 package com.user.data
 
 import android.content.Context
-import android.util.Log
 import com.user.BuildConfig
 
-private const val PREFS_TAG = "PrefsManager"
-
-fun previewSecret(value: String): String =
-    when {
-        value.isEmpty() -> "(empty)"
-        value.length <= 8 -> "${"*".repeat(value.length)} (${value.length} chars)"
-        else -> "${value.take(8)}...${value.length} chars"
-    }
-
 class PrefsManager(context: Context) {
-    private val prefs = context.getSharedPreferences("openclaw_prefs", Context.MODE_PRIVATE)
-    private companion object {
-        const val KEY_PINNED_PROJECT_IDS = "pinned_project_ids"
-        const val KEY_PINNED_SESSION_IDS = "pinned_session_ids"
-        const val KEY_RECENT_INPUT_HISTORY = "recent_input_history"
-        const val MAX_RECENT_INPUTS = 24
+    private val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    private val credentials = CredentialStore.get(context)
+
+    companion object {
+        const val FILE = "openclaw_prefs"
+        private const val GATEWAY_TOKEN = "gateway_token"
+        private const val ORCHESTRATOR_API_KEY = "orchestrator_api_key"
+        private const val GITHUB_TOKEN = "github_token"
+        val CREDENTIALS = listOf(GATEWAY_TOKEN, ORCHESTRATOR_API_KEY, GITHUB_TOKEN)
+        private const val KEY_PINNED_PROJECT_IDS = "pinned_project_ids"
+        private const val KEY_RECENT_INPUT_HISTORY = "recent_input_history"
+        private const val MAX_RECENT_INPUTS = 24
     }
 
     var onboardingCompleted: Boolean
@@ -32,21 +28,34 @@ class PrefsManager(context: Context) {
             ?: BuildConfig.DEFAULT_SERVER_URL
         set(value) = prefs.edit().putString("server_url", value).apply()
 
-    // OpenClaw Gateway token
-    var gatewayToken: String
-        get() = prefs.getString("gateway_token", "") ?: ""
-        set(value) = prefs.edit().putString("gateway_token", value).apply()
+    // ── Credentials, stored encrypted ─────────────────────────
+    val gatewayToken: String get() = credential(GATEWAY_TOKEN)
+    val orchestratorApiKey: String get() = credential(ORCHESTRATOR_API_KEY)
+    val githubToken: String get() = credential(GITHUB_TOKEN)
 
-    // Device ID for Ed25519 pairing (auto-generated once)
-    var deviceId: String
-        get() = prefs.getString("device_id", "") ?: ""
-        set(value) = prefs.edit().putString("device_id", value).apply()
+    /** Falls back to the unencrypted value of an earlier version that could not be moved yet. */
+    private fun credential(name: String): String =
+        credentials.get(name).ifEmpty { prefs.getString(name, "") ?: "" }
+
+    /** False if this phone could not encrypt one of them. */
+    fun saveCredentials(gatewayToken: String, orchestratorApiKey: String, githubToken: String): Boolean {
+        val values = listOf(gatewayToken, orchestratorApiKey, githubToken)
+        val stored = CREDENTIALS.zip(values).all { (name, value) ->
+            credentials.set(name, value).also { if (it) prefs.edit().remove(name).apply() }
+        }
+        if (stored) credentials.lost = false
+        return stored
+    }
+
+    /** Stored credentials could not be decrypted any more and have to be entered again. */
+    val credentialsLost: Boolean get() = credentials.lost
+
+    /** Servers the user allowed to be reached without encryption, see [com.user.service.Transport]. */
+    var unencryptedOrigins: Set<String>
+        get() = prefs.getStringSet("unencrypted_origins", emptySet()) ?: emptySet()
+        set(value) = prefs.edit().putStringSet("unencrypted_origins", value).apply()
 
     // ── GitHub Integration ───────────────────────────────────
-    var githubToken: String
-        get() = prefs.getString("github_token", "") ?: ""
-        set(value) = prefs.edit().putString("github_token", value).apply()
-
     var githubApiUrl: String
         get() = prefs.getString("github_api_url", "https://api.github.com") ?: "https://api.github.com"
         set(value) = prefs.edit().putString("github_api_url", value).apply()
@@ -55,34 +64,10 @@ class PrefsManager(context: Context) {
         get() = prefs.getString("github_default_repo", "") ?: ""
         set(value) = prefs.edit().putString("github_default_repo", value).apply()
 
-    // ── API Client Environments ───────────────────────────────
-    var currentEnvironment: String
-        get() = prefs.getString("api_current_env", "default") ?: "default"
-        set(value) = prefs.edit().putString("api_current_env", value).apply()
-
     // ── Orchestrator Integration ──────────────────────────────
     var orchestratorServerUrl: String
-        get() {
-            val value = prefs.getString("orchestrator_server_url", "") ?: ""
-            Log.d(PREFS_TAG, "orchestratorServerUrl GET: $value")
-            return value
-        }
-        set(value) {
-            Log.d(PREFS_TAG, "orchestratorServerUrl SET: $value")
-            prefs.edit().putString("orchestrator_server_url", value).apply()
-        }
-
-    var orchestratorApiKey: String
-        get() {
-            val value = prefs.getString("orchestrator_api_key", "") ?: ""
-            // Don't log the full API key for security, just show if it's set
-            Log.d(PREFS_TAG, "orchestratorApiKey GET: ${previewSecret(value)}")
-            return value
-        }
-        set(value) {
-            Log.d(PREFS_TAG, "orchestratorApiKey SET: ${previewSecret(value)}")
-            prefs.edit().putString("orchestrator_api_key", value).apply()
-        }
+        get() = prefs.getString("orchestrator_server_url", "") ?: ""
+        set(value) = prefs.edit().putString("orchestrator_server_url", value).apply()
 
     // Check if Orchestrator is configured
     fun isOrchestratorConfigured(): Boolean {
@@ -105,24 +90,6 @@ class PrefsManager(context: Context) {
             true
         }
         prefs.edit().putStringSet(KEY_PINNED_PROJECT_IDS, updated).apply()
-        return pinned
-    }
-
-    fun getPinnedSessionIds(): Set<String> =
-        prefs.getStringSet(KEY_PINNED_SESSION_IDS, emptySet()) ?: emptySet()
-
-    fun isSessionPinned(sessionId: String): Boolean = getPinnedSessionIds().contains(sessionId)
-
-    fun togglePinnedSession(sessionId: String): Boolean {
-        val updated = getPinnedSessionIds().toMutableSet()
-        val pinned = if (updated.contains(sessionId)) {
-            updated.remove(sessionId)
-            false
-        } else {
-            updated.add(sessionId)
-            true
-        }
-        prefs.edit().putStringSet(KEY_PINNED_SESSION_IDS, updated).apply()
         return pinned
     }
 

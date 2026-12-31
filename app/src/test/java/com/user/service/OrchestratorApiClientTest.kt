@@ -21,7 +21,7 @@ class OrchestratorApiClientTest {
     @Before
     fun setUp() {
         server.start()
-        client = OrchestratorApiClient(serverUrl = { server.url("/").toString() }, apiKey = { "key" })
+        client = OrchestratorApiClient(OrchestratorEndpoint({ server.url("/").toString() }, { "key" }))
     }
 
     @After
@@ -156,10 +156,10 @@ class OrchestratorApiClientTest {
         for (suffix in listOf("", "/api/v1", "/api/v1/mobile", "/mobile")) {
             answer()
             val base = server.url("/").toString().trimEnd('/') + suffix
-            OrchestratorApiClient(serverUrl = { base }, apiKey = { "key" }).testConnection()
+            OrchestratorApiClient(OrchestratorEndpoint({ base }, { "key" })).testConnection()
             assertEquals("/api/v1/mobile/dashboard", server.takeRequest().path)
         }
-        val invalid = OrchestratorApiClient(serverUrl = { "not an address" }, apiKey = { "key" })
+        val invalid = OrchestratorApiClient(OrchestratorEndpoint({ "not an address" }, { "key" }))
         assertTrue(invalid.testConnection().isFailure)
     }
 }

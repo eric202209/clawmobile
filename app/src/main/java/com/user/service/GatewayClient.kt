@@ -23,10 +23,6 @@ sealed class GatewayEvent {
     data class Error(val message: String)                    : GatewayEvent()
     data class AuthError(val message: String)                : GatewayEvent()
     data class PairingRequired(val deviceId: String)         : GatewayEvent()
-
-    // Developer Tools Events
-    data class ProjectContextUpdate(val sessionId: String, val projectPath: String, val files: List<String>) : GatewayEvent()
-    data class TerminalResult(val sessionId: String, val command: String, val status: String, val output: String?, val error: String?) : GatewayEvent()
 }
 
 class GatewayClient(
@@ -42,11 +38,10 @@ class GatewayClient(
         )
     }
 
-    private val client = OkHttpClient.Builder()
+    private val client = Transport.client.newBuilder()
         .connectTimeout(GatewayNetworkConfig.CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.SECONDS)
         .pingInterval(20, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
         .build()
 
     private var webSocket: WebSocket? = null
@@ -69,9 +64,6 @@ class GatewayClient(
     private val _events = MutableSharedFlow<GatewayEvent>(extraBufferCapacity = 128)
     val events: SharedFlow<GatewayEvent> = _events
 
-    // Callback for successful pairing
-    var onPairingComplete: ((String) -> Unit)? = null
-
     enum class State { DISCONNECTED, CONNECTING, HANDSHAKING, READY }
 
     // ── Public API ───────────────────────────────────────────
@@ -82,12 +74,7 @@ class GatewayClient(
         state = State.CONNECTING
         _events.tryEmit(GatewayEvent.Connecting)
 
-        val wsUrl = serverUrl
-            .replace("http://", "ws://")
-            .replace("https://", "wss://")
-            .trimEnd('/')
-
-        val request = Request.Builder().url(wsUrl).build()
+        val request = Request.Builder().url(serverUrl.trimEnd('/')).build()
         webSocket = client.newWebSocket(request, Listener())
     }
 
@@ -278,7 +265,6 @@ class GatewayClient(
 
                 state = State.READY
                 resetReconnect()
-                onPairingComplete?.invoke(ed25519.deviceId)
                 _events.tryEmit(GatewayEvent.Ready(agents))
             }
 

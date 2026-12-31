@@ -69,16 +69,8 @@ class TaskDetailActivity : AppCompatActivity() {
 
     private fun setupViewModel(sessionId: String) {
         val app = application as ClawMobileApplication
-        val factory = TaskViewModelFactory(
-            repository = app.repository,
-            sessionId = sessionId,
-            orchestratorClient = if (app.prefsManager.isOrchestratorConfigured()) {
-                OrchestratorApiClient(
-                    prefs = app.prefsManager,
-                    gatewayToken = app.prefsManager.gatewayToken
-                ).also { orchestratorClient = it }
-            } else null
-        )
+        orchestratorClient = app.orchestratorClient()
+        val factory = TaskViewModelFactory(orchestratorClient)
         viewModel = ViewModelProvider(this, factory)[TaskViewModel::class.java]
     }
 
@@ -92,7 +84,7 @@ class TaskDetailActivity : AppCompatActivity() {
             } else {
                 supportActionBar?.title = "Task"
                 binding.taskTitle.text = "Task unavailable"
-                binding.taskDescription.text = "This task could not be loaded from local storage or Orchestrator."
+                binding.taskDescription.text = "This task could not be loaded from Orchestrator."
                 binding.taskMetaRow.visibility = android.view.View.GONE
                 binding.taskResult.visibility = android.view.View.GONE
                 binding.taskResultLabel.visibility = android.view.View.GONE
@@ -100,8 +92,6 @@ class TaskDetailActivity : AppCompatActivity() {
                 binding.taskErrorLabel.visibility = android.view.View.GONE
                 binding.recoveryCard.visibility = View.GONE
                 binding.workspaceReviewCard.visibility = View.GONE
-                binding.approveButton.visibility = android.view.View.GONE
-                binding.rejectButton.visibility = android.view.View.GONE
                 binding.startButton.visibility = android.view.View.GONE
             }
         }
@@ -469,17 +459,15 @@ class TaskDetailActivity : AppCompatActivity() {
     }
 
     private fun updateActionButtons(status: TaskStatus) {
-        val approveBtn = binding.approveButton
-        val rejectBtn = binding.rejectButton
         val openSessionBtn = binding.openSessionButton
         val startBtn = binding.startButton
         val linkedSessionId = currentTask?.sessionId?.takeIf { it.isNotBlank() }
-        val isRemoteTask = orchestratorClient != null
         val canOpenSession = linkedSessionId != null && status !in setOf(
             TaskStatus.PENDING,
             TaskStatus.APPROVED,
             TaskStatus.FAILED,
             TaskStatus.TIMEOUT,
+            TaskStatus.CANCELLED,
         )
 
         openSessionBtn.visibility = if (canOpenSession) View.VISIBLE else View.GONE
@@ -494,54 +482,17 @@ class TaskDetailActivity : AppCompatActivity() {
             }
         }
 
-        when (status) {
-            TaskStatus.PENDING -> {
-                val canAct = !isRemoteTask && sessionId.isNotBlank()
-                approveBtn.visibility = if (canAct) android.view.View.VISIBLE else android.view.View.GONE
-                rejectBtn.visibility = if (canAct) android.view.View.VISIBLE else android.view.View.GONE
-                startBtn.visibility = android.view.View.GONE
-                approveBtn.setOnClickListener { viewModel.approveTask(currentTask?.taskId ?: "") }
-                rejectBtn.setOnClickListener {
-                    android.app.AlertDialog.Builder(this)
-                        .setTitle("Reject Task")
-                        .setMessage("Enter reason for rejection (optional):")
-                        .setPositiveButton("Reject") { _, _ ->
-                            viewModel.rejectTask(currentTask?.taskId ?: "", null)
-                        }
-                        .setNegativeButton("Cancel", null)
-                        .show()
-                }
-            }
-            TaskStatus.APPROVED -> {
-                val canAct = !isRemoteTask && sessionId.isNotBlank()
-                approveBtn.visibility = android.view.View.GONE
-                rejectBtn.visibility = android.view.View.GONE
-                startBtn.visibility = if (canAct) android.view.View.VISIBLE else android.view.View.GONE
-                startBtn.setOnClickListener { viewModel.startTask(currentTask?.taskId ?: "") }
-            }
-            TaskStatus.IN_PROGRESS -> {
-                approveBtn.visibility = android.view.View.GONE
-                rejectBtn.visibility = android.view.View.GONE
-                startBtn.visibility = android.view.View.GONE
-            }
-            TaskStatus.FAILED, TaskStatus.TIMEOUT, TaskStatus.CANCELLED -> {
-                approveBtn.visibility = android.view.View.GONE
-                rejectBtn.visibility = android.view.View.GONE
-                openSessionBtn.visibility = android.view.View.GONE
-                startBtn.visibility =
-                    if (orchestratorClient != null) android.view.View.VISIBLE else android.view.View.GONE
-                if (recommendedRecoveryAction == RecoveryAction.RESUME_SESSION && recoverySessionId != null) {
-                    startBtn.text = getString(R.string.resume_session_action)
-                    startBtn.setOnClickListener { confirmResumeSession(recoverySessionId!!) }
-                } else {
-                    startBtn.text = getString(R.string.retry_task)
-                    startBtn.setOnClickListener { confirmRetryTask() }
-                }
-            }
-            TaskStatus.COMPLETED, TaskStatus.REJECTED -> {
-                approveBtn.visibility = android.view.View.GONE
-                rejectBtn.visibility = android.view.View.GONE
-                startBtn.visibility = android.view.View.GONE
+        val canRetry = orchestratorClient != null &&
+            status in setOf(TaskStatus.FAILED, TaskStatus.TIMEOUT, TaskStatus.CANCELLED)
+        startBtn.visibility = if (canRetry) View.VISIBLE else View.GONE
+        if (canRetry) {
+            val resumableSessionId = recoverySessionId
+            if (recommendedRecoveryAction == RecoveryAction.RESUME_SESSION && resumableSessionId != null) {
+                startBtn.text = getString(R.string.resume_session_action)
+                startBtn.setOnClickListener { confirmResumeSession(resumableSessionId) }
+            } else {
+                startBtn.text = getString(R.string.retry_task)
+                startBtn.setOnClickListener { confirmRetryTask() }
             }
         }
 

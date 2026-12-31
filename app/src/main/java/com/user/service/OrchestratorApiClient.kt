@@ -35,15 +35,13 @@ import com.user.data.ReplanResponse
 import com.user.data.TaskChangeSetResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
+import okhttp3.Response
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
 
 /**
  * Client for the Orchestrator `/api/v1/mobile` API.
@@ -54,19 +52,8 @@ import java.util.concurrent.TimeUnit
  * - server URL: Base URL of Orchestrator backend (e.g., http://xxx.xx.x.x:8080)
  * - API key: the shared mobile key from the Orchestrator settings
  */
-class OrchestratorApiClient internal constructor(
-    private val serverUrl: () -> String,
-    private val apiKey: () -> String
-) {
-    constructor(
-        prefs: PrefsManager,
-        gatewayToken: String,
-        overrideServerUrl: String? = null,
-        overrideApiKey: String? = null
-    ) : this(
-        serverUrl = { overrideServerUrl ?: prefs.orchestratorServerUrl },
-        apiKey = { overrideApiKey ?: prefs.orchestratorApiKey.ifBlank { gatewayToken } }
-    )
+class OrchestratorApiClient(private val endpoint: OrchestratorEndpoint) {
+    constructor(prefs: PrefsManager) : this(OrchestratorEndpoint(prefs))
 
     private companion object {
         private const val TAG = "OrchestratorApiClient"
@@ -76,7 +63,7 @@ class OrchestratorApiClient internal constructor(
         private const val ACTION_TIMEOUT_SECONDS = 120L
     }
 
-    private val client = OkHttpClient.Builder()
+    private val client = Transport.client.newBuilder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .writeTimeout(10, TimeUnit.SECONDS)
@@ -89,27 +76,6 @@ class OrchestratorApiClient internal constructor(
     private val gson = Gson()
 
     // ── Request handling ──────────────────────────────────────────
-
-    private fun getBaseUrl(): String {
-        val rawBaseUrl = serverUrl().trim().trimEnd('/')
-        return when {
-            rawBaseUrl.endsWith("/api/v1/mobile") -> rawBaseUrl.removeSuffix("/api/v1/mobile")
-            rawBaseUrl.endsWith("/api/v1") -> rawBaseUrl.removeSuffix("/api/v1")
-            rawBaseUrl.endsWith("/mobile") -> rawBaseUrl.removeSuffix("/mobile")
-            else -> rawBaseUrl
-        }
-    }
-
-    private fun buildMobileUrl(path: String, query: Map<String, Any?>): HttpUrl {
-        val builder = "${getBaseUrl()}/api/v1/mobile".toHttpUrl().newBuilder()
-        path.split('/').forEach { builder.addPathSegment(it) }
-        query.forEach { (name, value) ->
-            if (value != null && value.toString().isNotBlank()) {
-                builder.addQueryParameter(name, value.toString())
-            }
-        }
-        return builder.build()
-    }
 
     /**
      * Send one request and hand the response body to [parse].
@@ -131,11 +97,7 @@ class OrchestratorApiClient internal constructor(
                 method == "POST" -> ByteArray(0).toRequestBody(null)
                 else -> null
             }
-            val request = Request.Builder()
-                .url(buildMobileUrl(path, query))
-                .header("X-OpenClaw-API-Key", apiKey())
-                .method(method, payload)
-                .build()
+            val request = endpoint.request(path, query).method(method, payload).build()
             val http = if (method == "GET") client else actionClient
             http.newCall(request).execute().use { response ->
                 Log.d(TAG, "$method $path -> ${response.code}")
@@ -144,6 +106,7 @@ class OrchestratorApiClient internal constructor(
                     Result.success(parse(text))
                 } else {
                     val reason = readApiError(text)
+                        ?: redirectTarget(response)?.let { "The server redirects to $it. Enter that address in Settings." }
                         ?: "Could not $label."
                     Result.failure(OrchestratorApiException(response.code, "$reason (${response.code})"))
                 }
@@ -151,6 +114,9 @@ class OrchestratorApiClient internal constructor(
         } catch (e: Exception) {
             Log.w(TAG, "$method $path failed: ${e.message}")
             val reason = when (e) {
+                is UnencryptedConnectionException -> e.message.orEmpty()
+                is SSLException ->
+                    "No secure connection: the server does not use https, or its certificate is not valid for this address."
                 is SocketTimeoutException -> "Request timed out. Check if Orchestrator is reachable."
                 is IOException -> "Unable to reach Orchestrator. Check the server URL, network, and backend status."
                 else -> e.message.orEmpty()
@@ -158,6 +124,11 @@ class OrchestratorApiClient internal constructor(
             Result.failure(Exception("Could not $label. $reason".trim(), e))
         }
     }
+
+    private fun redirectTarget(response: Response): String? =
+        response.header("Location")?.takeIf { response.isRedirect }
+            ?.let { response.request.url.resolve(it) }
+            ?.let(Transport::origin)
 
     private suspend inline fun <reified T> get(
         label: String,

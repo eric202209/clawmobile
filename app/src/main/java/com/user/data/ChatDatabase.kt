@@ -7,6 +7,8 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
+// GitConnection, ProjectContext, ProjectFile, Task, ApiRequest, ApiResponse and
+// CachedResponse have no queries any more. Their tables stay, so that an update needs no migration.
 @Database(
     entities = [
         ChatMessage::class,
@@ -27,11 +29,6 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 )
 abstract class ChatDatabase : RoomDatabase() {
     abstract fun chatDao(): ChatDao
-    abstract fun gitConnectionDao(): GitConnectionDao
-    abstract fun projectContextDao(): ProjectContextDao
-    abstract fun taskDao(): TaskDao
-    abstract fun apiRequestDao(): ApiRequestDao
-    abstract fun cachedResponseDao(): CachedResponseDao
     abstract fun noteDao(): NoteDao
     abstract fun providerStatusDao(): ProviderStatusDao
     abstract fun gatewaySessionDao(): GatewaySessionDao

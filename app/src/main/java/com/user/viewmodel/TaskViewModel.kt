@@ -10,20 +10,16 @@ import com.user.data.OrchestTask
 import com.user.data.RecentActivity
 import com.user.data.Task
 import com.user.data.TaskStatus
-import com.user.repository.ChatRepository
 import com.user.service.OrchestratorApiClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
  * ViewModel for managing tasks in the mobile application
  */
 class TaskViewModel(
-    private val repository: ChatRepository,
-    private val sessionId: String,
     private val orchestratorClient: OrchestratorApiClient? = null
 ) : ViewModel() {
 
@@ -46,70 +42,13 @@ class TaskViewModel(
     private val _orchestratorWarning = MutableLiveData<String?>(null)
     val orchestratorWarning: LiveData<String?> = _orchestratorWarning
 
-    // Project-specific task stats
-    private val _projectTaskStats = mutableMapOf<String, TaskProgress>()
-
-    data class TaskProgress(
-        val running: Int = 0,
-        val pending: Int = 0,
-        val completed: Int = 0
-    )
-
     private val _currentTask = MutableLiveData<Task?>()
     val currentTask: LiveData<Task?> = _currentTask
 
-    private var loadTasksJob: Job? = null
     private var loadOrchestratorStatsJob: Job? = null
-
-    init {
-        // If no session is active and Orchestrator is configured, try to load tasks from API
-        if (sessionId.isBlank() && orchestratorClient != null) {
-            loadOrchestratorTasks()
-        } else {
-            loadTasks()
-        }
-
-        // Always try to load Orchestrator stats for dashboard display
-        if (orchestratorClient != null) {
-            loadOrchestratorStats()
-        }
-    }
-
-    /**
-     * Load all tasks for the current session
-     */
-    fun loadTasks() {
-        loadTasksJob?.cancel()
-        loadTasksJob = CoroutineScope(Dispatchers.Main).launch {
-            Log.d("TaskViewModel", "Starting to load tasks for session: $sessionId")
-            try {
-                val allTasks = repository.getTasksBySession(sessionId).first()
-                Log.d("TaskViewModel", "Successfully loaded ${allTasks.size} tasks from database for session: $sessionId")
-                _allTasks.value = allTasks
-                _pendingTasks.value = allTasks.filter { it.status == TaskStatus.PENDING }
-                _runningTasks.value = allTasks.filter { it.status == TaskStatus.IN_PROGRESS }
-
-                // Log task status breakdown for debugging
-                val pendingCount = allTasks.count { it.status == TaskStatus.PENDING }
-                val inProgressCount = allTasks.count { it.status == TaskStatus.IN_PROGRESS || it.status == TaskStatus.APPROVED }
-                val completedCount = allTasks.count { it.status == TaskStatus.COMPLETED }
-                Log.d("TaskViewModel", "Task breakdown - Pending: $pendingCount, In Progress: $inProgressCount, Completed: $completedCount")
-
-            } catch (e: Exception) {
-                Log.e("TaskViewModel", "Error loading tasks from database for session: $sessionId. This may indicate a database access issue.", e)
-                _allTasks.value = emptyList()
-                _pendingTasks.value = emptyList()
-                _runningTasks.value = emptyList()
-            }
-        }
-    }
 
     /**
      * Load statistics from Orchestrator API
-     *
-     * This method handles connection failures gracefully - if the Orchestrator is unavailable,
-     * the task list will continue to work using local data. The Orchestrator stats are purely
-     * optional enhancements for dashboard display.
      */
     fun loadOrchestratorStats() {
         // Cancel any existing job first
@@ -142,18 +81,15 @@ class TaskViewModel(
         }
     }
 
-    /**
-     * Load tasks from Orchestrator API when no session is active.
-     * This fetches all tasks across all projects for display in the task list.
-     */
+    /** Load the tasks of all projects. */
     fun loadOrchestratorTasks() {
-        // Only load if orchestrator client is configured and no session is active
-        if (orchestratorClient == null || sessionId.isNotBlank()) {
+        if (orchestratorClient == null) {
+            _allTasks.value = emptyList()
             return
         }
 
         CoroutineScope(Dispatchers.Main).launch {
-            Log.d("TaskViewModel", "Loading tasks from Orchestrator API (no session active)...")
+            Log.d("TaskViewModel", "Loading tasks from Orchestrator API...")
 
             val allOrchestTasks = mutableListOf<OrchestTask>()
 
@@ -174,7 +110,7 @@ class TaskViewModel(
 
                 // Convert OrchestTask to local Task model and update UI
                 val convertedTasks = allOrchestTasks.map { orchestTask ->
-                    orchestTask.toLocalTask(sessionId = sessionId)
+                    orchestTask.toLocalTask()
                 }
 
                 Log.d("TaskViewModel", "Successfully loaded ${convertedTasks.size} tasks from Orchestrator API")
@@ -201,10 +137,10 @@ class TaskViewModel(
     /**
      * Convert an OrchestTask from the API to a local Task model
      */
-    private fun com.user.data.OrchestTask.toLocalTask(sessionId: String): Task {
+    private fun com.user.data.OrchestTask.toLocalTask(): Task {
         return Task(
             taskId = this.taskId,
-            sessionId = sessionId,  // Use empty string or project ID as session
+            sessionId = "",
             title = this.title,
             description = this.description ?: "",
             status = parseStatus(this.status),
@@ -247,139 +183,19 @@ class TaskViewModel(
         }
     }
 
-    /**
-     * Refresh both local tasks, Orchestrator tasks (if no session), and Orchestrator stats
-     */
     fun refreshAll() {
-        if (sessionId.isBlank()) {
-            // No session active - try to load from Orchestrator first
-            loadOrchestratorTasks()
-        } else {
-            // Session active - load local tasks
-            loadTasks()
-        }
-        loadOrchestratorStats()  // This method now handles null client internally
+        loadOrchestratorTasks()
+        loadOrchestratorStats()
     }
 
-    /**
-     * Approve a pending task
-     */
-    fun approveTask(taskId: String) {
-        CoroutineScope(Dispatchers.Main).launch {
-            try {
-                repository.approveTask(taskId)
-                loadTasks()
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
-    }
-
-    /**
-     * Reject a pending task
-     */
-    fun rejectTask(taskId: String, reason: String? = null) {
-        CoroutineScope(Dispatchers.Main).launch {
-            try {
-                repository.rejectTask(taskId, reason)
-                loadTasks()
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
-    }
-
-    /**
-     * Start an approved task
-     */
-    fun startTask(taskId: String) {
-        CoroutineScope(Dispatchers.Main).launch {
-            try {
-                repository.startTask(taskId)
-                loadTasks()
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
-    }
-
-    /**
-     * Complete a task
-     */
-    fun completeTask(taskId: String, result: String) {
-        CoroutineScope(Dispatchers.Main).launch {
-            try {
-                repository.completeTask(taskId, result)
-                loadTasks()
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
-    }
-
-    /**
-     * Mark a task as failed
-     */
-    fun failTask(taskId: String, error: String) {
-        CoroutineScope(Dispatchers.Main).launch {
-            try {
-                repository.failTask(taskId, error)
-                loadTasks()
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
-    }
-
-    /**
-     * Get a specific task by ID
-     */
+    /** Load one task. If that fails, a task that is already shown stays. */
     fun getTask(taskId: String) {
         CoroutineScope(Dispatchers.Main).launch {
-            try {
-                if (orchestratorClient != null) {
-                    orchestratorClient.getTaskDetail(taskId).onSuccess { taskDetail ->
-                        _currentTask.value = taskDetail.toLocalTask()
-                        return@launch
-                    }
-                }
-
-                val task = runCatching { repository.getTask(taskId) }.getOrNull()
-                if (task != null) {
-                    _currentTask.value = task
-                    return@launch
-                }
-
-                val cachedTask = _allTasks.value?.firstOrNull { it.taskId == taskId }
-                if (cachedTask != null) {
-                    _currentTask.value = cachedTask
-                    return@launch
-                }
-
-                if (sessionId.isBlank() && orchestratorClient != null) {
-                    orchestratorClient.getProjects().onSuccess { projects ->
-                        var resolvedTask: Task? = null
-                        for (project in projects) {
-                            val result = orchestratorClient.getProjectTasks(project.getProjectId())
-                            result.onSuccess { tasks ->
-                                val match = tasks.firstOrNull { it.taskId == taskId }
-                                if (match != null) {
-                                    resolvedTask = match.toLocalTask(sessionId = sessionId)
-                                }
-                            }
-                            if (resolvedTask != null) {
-                                break
-                            }
-                        }
-                        _currentTask.value = resolvedTask
-                    }.onFailure { error ->
-                        Log.w("TaskViewModel", "Failed to resolve Orchestrator task $taskId: ${error.message}")
-                        _currentTask.value = null
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e("TaskViewModel", "Failed to load task $taskId", e)
-            }
+            _currentTask.value = orchestratorClient?.getTaskDetail(taskId)
+                ?.onFailure { Log.w("TaskViewModel", "Failed to load task $taskId: ${it.message}") }
+                ?.getOrNull()
+                ?.toLocalTask()
+                ?: _currentTask.value?.takeIf { it.taskId == taskId }
         }
     }
 
@@ -402,18 +218,4 @@ class TaskViewModel(
             }
         }
     }
-
-    /**
-     * Get task progress for a specific project
-     */
-    fun getProjectTasks(projectId: String): LiveData<TaskProgress> {
-        val liveData = MutableLiveData<TaskProgress>()
-
-        // If we already have cached stats, return them immediately
-        _projectTaskStats[projectId]?.let { stats ->
-            liveData.value = stats
-        }
-        return liveData
-    }
 }
-

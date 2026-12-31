@@ -19,6 +19,7 @@ import com.user.databinding.ActivitySessionDetailBinding
 import com.user.data.SseStreamHelper
 import com.user.service.LogEntry
 import com.user.service.OrchestratorApiClient
+import com.user.service.OrchestratorEndpoint
 import com.user.service.SseClient
 import com.user.service.WebSocketManager
 import com.user.ui.FailureSummary
@@ -63,11 +64,9 @@ class SessionDetailActivity : AppCompatActivity() {
 
         val app = application as ClawMobileApplication
         if (app.prefsManager.isOrchestratorConfigured()) {
-            orchestratorClient = OrchestratorApiClient(
-                prefs = app.prefsManager,
-                gatewayToken = app.prefsManager.gatewayToken
-            )
-            webSocketManager = WebSocketManager(app.prefsManager).also { wsm ->
+            orchestratorClient = app.orchestratorClient()
+            val endpoint = OrchestratorEndpoint(app.prefsManager)
+            webSocketManager = WebSocketManager(endpoint).also { wsm ->
                 wsm.onReconnecting = { attempt ->
                     runOnUiThread { showLiveStatus("Reconnecting ($attempt/5)...", R.color.status_pending) }
                 }
@@ -79,7 +78,7 @@ class SessionDetailActivity : AppCompatActivity() {
                     }
                 }
             }
-            sseClient = SseClient(app.prefsManager)
+            sseClient = SseClient(endpoint)
         }
 
         setSupportActionBar(binding.toolbar)

@@ -14,9 +14,6 @@ import com.user.ui.components.StatusBadgeView
  * Adapter for displaying tasks in a RecyclerView
  */
 class TaskAdapter(
-    private val onApproveClick: (Task) -> Unit,
-    private val onRejectClick: (Task) -> Unit,
-    private val onStartClick: (Task) -> Unit,
     private val onViewClick: (Task) -> Unit,
     private val onLongPress: ((Task) -> Unit)? = null,
 ) : ListAdapter<Task, TaskAdapter.TaskViewHolder>(TaskDiffCallback()) {
