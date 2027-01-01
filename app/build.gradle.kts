@@ -109,6 +109,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.coroutines.test)
     androidTestImplementation(libs.espresso)
+    androidTestImplementation(libs.mockwebserver)
     androidTestImplementation(libs.room.testing)
 }
 

@@ -2,7 +2,6 @@ package com.user.ui.tasks
 
 import android.content.Intent
 import android.os.Bundle
-import android.util.Log
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
@@ -12,6 +11,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.widget.addTextChangedListener
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.snackbar.Snackbar
 import com.user.ClawMobileApplication
@@ -22,24 +22,27 @@ import com.user.data.RecentActivity
 import com.user.data.OrchestTask
 import com.user.data.PrefsManager
 import com.user.data.Project
-import com.user.data.Task
-import com.user.data.TaskStatus
+import com.user.data.TaskStatsResponse
 import com.user.databinding.ActivityTaskListBinding
 import com.user.service.OrchestratorApiClient
 import com.user.ui.CommandAssist
 import com.user.ui.askForSavedAddresses
 import com.user.ui.activities.SessionsActivity
-import com.user.ui.tasks.ProjectProgressAdapter
 import com.user.viewmodel.TaskViewModel
 import com.user.viewmodel.TaskViewModelFactory
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
  * Activity for displaying and managing tasks
  */
 class TaskListActivity : AppCompatActivity() {
+
+    private companion object {
+        /** Wait for the end of a word before the server is asked. */
+        const val SEARCH_DELAY_MS = 300L
+    }
 
     private enum class TaskFilterMode {
         ALL,
@@ -70,24 +73,30 @@ class TaskListActivity : AppCompatActivity() {
     )
 
     private lateinit var binding: ActivityTaskListBinding
-    private lateinit var taskAdapter: TaskAdapter
     private lateinit var viewModel: TaskViewModel
     private var orchestratorApiClient: OrchestratorApiClient? = null
     private lateinit var prefsManager: PrefsManager
     private lateinit var projectProgressAdapter: ProjectProgressAdapter
-    private val projectStatsById = mutableMapOf<String, ProjectProgressAdapter.ProjectStats>()
     private var latestDashboardStats: DashboardSummary? = null
     private var latestRecentActivity: List<RecentActivity> = emptyList()
     private var lastDiagnosticsMessage: String? = null
     private var primaryBlockerProject: Project? = null
-    private var latestTasks: List<Task> = emptyList()
     private var latestProjects: List<Project> = emptyList()
+    private var projectsAnswered = false
+    private var visibleProjects: List<Project> = emptyList()
     private var latestSessions: List<MobileSessionListItem> = emptyList()
     private var currentTaskFilterMode: TaskFilterMode = TaskFilterMode.ALL
     private var latestDiagnosticsSnapshot: DiagnosticsSnapshot? = null
-    private val allProjectTasks = mutableMapOf<String, Pair<String, List<OrchestTask>>>()
-    private var groupedTaskAdapter: GroupedTaskAdapter? = null
+    private lateinit var groupedTaskAdapter: GroupedTaskAdapter
     private val expandedProjectIds = mutableSetOf<String>()
+
+    /** The Tasks of the projects that were opened in the list. */
+    private val loadedTasks = mutableMapOf<String, List<OrchestTask>>()
+
+    /** What the server found for the search text; null while it has not answered. */
+    private var searchResult: Result<List<OrchestTask>>? = null
+    private var refreshJob: Job? = null
+    private var searchJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -108,9 +117,7 @@ class TaskListActivity : AppCompatActivity() {
                 openProject(project)
             }
         }
-        binding.searchInput.addTextChangedListener {
-            applyVisibleFilters()
-        }
+        binding.searchInput.addTextChangedListener { search(SEARCH_DELAY_MS) }
         binding.chipBrowseSessions.setOnClickListener { scrollToSection(binding.executionCard) }
         binding.chipBrowseProjects.setOnClickListener { scrollToSection(binding.projectsCard) }
         binding.chipBrowseTasks.setOnClickListener { scrollToSection(binding.tasksSectionHeader) }
@@ -134,9 +141,61 @@ class TaskListActivity : AppCompatActivity() {
         refresh()
     }
 
+    /** Three requests, however many projects there are, and one for each opened project. */
     private fun refresh() {
-        viewModel.refreshAll()
-        loadProjectsFromOrchestrator()
+        viewModel.loadOrchestratorStats()
+        val client = orchestratorApiClient ?: return
+        refreshJob?.cancel()
+        refreshJob = lifecycleScope.launch {
+            val answer = client.getProjects()
+            projectsAnswered = true
+            answer.onSuccess { projects ->
+                latestProjects = sortProjectsForDisplay(projects)
+                applyVisibleFilters()
+            }.onFailure { error ->
+                latestProjects = emptyList()
+                applyVisibleFilters()
+                updateOrchestratorWarning(error.message ?: "Unable to load Orchestrator projects.")
+            }
+            latestSessions = client.listSessions().getOrDefault(emptyList())
+            renderOverviewDetails()
+            latestProjects.map { it.getProjectId() }.filter { it in expandedProjectIds }
+                .forEach { loadTasks(client, it) }
+        }
+        search(0)
+    }
+
+    private suspend fun loadTasks(client: OrchestratorApiClient, projectId: String) {
+        client.getProjectTasks(projectId).onSuccess { tasks ->
+            loadedTasks[projectId] = tasks
+            showTasks()
+        }.onFailure { error ->
+            Snackbar.make(binding.root, error.message.orEmpty(), Snackbar.LENGTH_LONG).show()
+        }
+    }
+
+    private fun loadMissingTasks() {
+        val client = orchestratorApiClient ?: return
+        lifecycleScope.launch {
+            expandedProjectIds.filter { it !in loadedTasks }.forEach { loadTasks(client, it) }
+        }
+    }
+
+    private fun searchText() = binding.searchInput.text?.toString()?.trim().orEmpty()
+
+    /** Filter the projects here and have the server find the Tasks; a newer search replaces this one. */
+    private fun search(delayMs: Long) {
+        searchJob?.cancel()
+        val text = searchText()
+        if (delayMs > 0 || text.isEmpty()) searchResult = null
+        applyVisibleFilters()
+        if (text.isEmpty()) return loadMissingTasks()
+        val client = orchestratorApiClient ?: return
+        searchJob = lifecycleScope.launch {
+            delay(delayMs)
+            searchResult = client.searchTasks(text)
+            showTasks()
+        }
     }
 
     private fun setupViewModel() {
@@ -162,18 +221,14 @@ class TaskListActivity : AppCompatActivity() {
     }
 
     private fun setupRecyclerView() {
-        taskAdapter = TaskAdapter(
-            onViewClick = { task -> viewTaskDetails(task) },
-            onLongPress = { task ->
-                CommandAssist.showTaskActions(this, task.taskId, task.title)
-            }
-        )
         groupedTaskAdapter = GroupedTaskAdapter(
             onHeaderClick = { projectId ->
                 if (!expandedProjectIds.add(projectId)) {
                     expandedProjectIds.remove(projectId)
+                } else if (searchText().isEmpty()) {
+                    loadMissingTasks()
                 }
-                buildGroupedList()
+                showTasks()
             },
             onTaskClick = { task -> viewOrchestTaskDetails(task) },
             onTaskLongPress = { task ->
@@ -183,7 +238,7 @@ class TaskListActivity : AppCompatActivity() {
 
         binding.recyclerView.apply {
             layoutManager = LinearLayoutManager(this@TaskListActivity)
-            adapter = taskAdapter
+            adapter = groupedTaskAdapter
         }
     }
 
@@ -203,40 +258,6 @@ class TaskListActivity : AppCompatActivity() {
     }
 
     private fun setupObservers() {
-        Log.d("TaskListActivity", "Setting up observers for tasks")
-
-        // Single observer for all tasks to avoid duplicate processing
-        viewModel.allTasks.observe(this) { tasks ->
-            Log.d("TaskListActivity", "Received ${tasks.size} tasks from ViewModel")
-            latestTasks = tasks
-            applyVisibleFilters()
-            updateLocalStats(tasks)  // Update stats from local tasks as fallback
-
-            // If no tasks loaded, show a helpful message about potential database access issues
-            if (tasks.isEmpty()) {
-                Log.d("TaskListActivity", "No tasks loaded - checking for database access issues")
-                binding.emptyView.visibility = TextView.VISIBLE
-
-                val emptyText = if (orchestratorApiClient == null) {
-                    "Orchestrator not configured. Please configure it in Settings."
-                } else {
-                    "No tasks found from Orchestrator. Check if the backend is running and accessible."
-                }
-                (binding.emptyView as TextView).text = emptyText
-            }
-        }
-
-        viewModel.pendingTasks.observe(this) { tasks ->
-            binding.pendingCountNew.text = tasks.size.toString()
-            Log.d("TaskListActivity", "Pending tasks: ${tasks.size}")
-        }
-
-        viewModel.runningTasks.observe(this) { tasks ->
-            // Update running count in the layout
-            binding.runningCount.text = tasks.size.toString()
-            Log.d("TaskListActivity", "Running/In-progress tasks: ${tasks.size}")
-        }
-
         // Observe Orchestrator stats for comprehensive dashboard view
         viewModel.orchestratorStats.observe(this) { stats ->
             updateOrchestratorDashboard(stats)
@@ -249,9 +270,6 @@ class TaskListActivity : AppCompatActivity() {
         viewModel.orchestratorWarning.observe(this) { warning ->
             updateOrchestratorWarning(warning)
         }
-
-        // Load and display projects from Orchestrator with task counts
-        loadProjectsFromOrchestrator()
     }
 
     private fun updateOrchestratorDashboard(stats: DashboardSummary?) {
@@ -304,123 +322,6 @@ class TaskListActivity : AppCompatActivity() {
     private fun updateRecentActivity(activity: List<RecentActivity>) {
         latestRecentActivity = activity
         renderOverviewDetails()
-    }
-
-    private fun updateLocalStats(tasks: List<Task>) {
-        // Update counts based on local task data
-        val totalTasks = tasks.size
-        val running = tasks.count { it.status == TaskStatus.IN_PROGRESS || it.status == TaskStatus.APPROVED }
-        val pending = tasks.count { it.status == TaskStatus.PENDING }
-        val completed = tasks.count { it.status == TaskStatus.COMPLETED }
-
-        binding.totalTasksCount.text = totalTasks.toString()
-        if (running > 0) {
-            binding.runningCount.text = running.toString()
-        }
-        if (pending > 0) {
-            binding.pendingCountNew.text = pending.toString()
-        }
-        if (completed > 0) {
-            binding.completedCount.text = completed.toString()
-        }
-
-    }
-
-    private fun loadProjectsFromOrchestrator() {
-        if (orchestratorApiClient == null || !prefsManager.isOrchestratorConfigured()) {
-            Log.d("TaskListActivity", "Skipping Orchestrator projects - not configured")
-            return
-        }
-
-        // Load projects in a coroutine - failures are handled silently
-        CoroutineScope(Dispatchers.Main).launch {
-            orchestratorApiClient?.getProjects()?.onSuccess { projects ->
-                runOnUiThread {
-                    Log.d("TaskListActivity", "Loaded ${projects.size} projects from Orchestrator")
-                    latestProjects = sortProjectsForDisplay(projects)
-                    applyVisibleFilters()
-                    loadRecentSessions()
-
-                    // Fetch task counts for each project after adapter is updated
-                    loadProjectTaskCounts(latestProjects)
-                }
-            }?.onFailure { error ->
-                Log.d("TaskListActivity", "Orchestrator projects unavailable: ${error.message}")
-                runOnUiThread {
-                    latestProjects = emptyList()
-                    projectProgressAdapter.submitList(emptyList())
-                    updateOrchestratorWarning(error.message ?: "Unable to load Orchestrator projects.")
-                }
-            }
-        }
-    }
-
-    private fun loadRecentSessions() {
-        CoroutineScope(Dispatchers.Main).launch {
-            orchestratorApiClient?.listSessions()?.onSuccess { sessions ->
-                latestSessions = sessions
-                renderOverviewDetails()
-            }?.onFailure {
-                latestSessions = emptyList()
-                renderOverviewDetails()
-            }
-        }
-    }
-
-    /**
-     * Load task counts for each project by calling the status endpoint
-     */
-    private fun loadProjectTaskCounts(projects: List<Project>) {
-        if (projects.isEmpty()) return
-
-        CoroutineScope(Dispatchers.Main).launch {
-            projects.forEach { project ->
-                val projectId = project.getProjectId()
-
-                // Call /mobile/projects/{project_id}/status to get task counts
-                orchestratorApiClient?.getProjectStatus(projectId)?.onSuccess { status ->
-                    runOnUiThread {
-                        val position = projectProgressAdapter.currentList.indexOfFirst {
-                            it.getProjectId() == projectId
-                        }
-
-                        if (position >= 0) {
-                            status.tasks?.let { tasks ->
-                                Log.d("TaskListActivity", "Loaded stats for project $projectId: $tasks")
-                                val statsData = ProjectProgressAdapter.ProjectStats(
-                                    running = tasks.running,
-                                    pending = tasks.pending,
-                                    completed = tasks.done,
-                                    total = tasks.total,
-                                    failed = tasks.failed,
-                                    activeSessions = status.activeSessions
-                                )
-                                projectStatsById[projectId] = statsData
-                                projectProgressAdapter.updateProjectStats(projectId, statsData)
-                            } ?: run {
-                                val statsData = ProjectProgressAdapter.ProjectStats()
-                                projectStatsById[projectId] = statsData
-                                projectProgressAdapter.updateProjectStats(projectId, statsData)
-                            }
-                            renderOverviewDetails()
-                        }
-                    }
-                }?.onFailure { error ->
-                    Log.d("TaskListActivity", "Orchestrator status unavailable for project $projectId: ${error.message}")
-                    runOnUiThread {
-                        val statsData = ProjectProgressAdapter.ProjectStats()
-                        projectStatsById[projectId] = statsData
-                        projectProgressAdapter.updateProjectStats(projectId, statsData)
-                        renderOverviewDetails()
-                    }
-                }
-
-                orchestratorApiClient?.getProjectTasks(projectId)?.onSuccess { tasks ->
-                    allProjectTasks[projectId] = Pair(project.name, tasks)
-                    buildGroupedList()
-                }
-            }
-        }
     }
 
     private fun buildDiagnosticsSnapshot(): DiagnosticsSnapshot {
@@ -504,12 +405,12 @@ class TaskListActivity : AppCompatActivity() {
 
     private fun renderOverviewDetails() {
         val diagnostics = latestDiagnosticsSnapshot ?: buildDiagnosticsSnapshot()
-        val blockers = projectProgressAdapter.currentList.mapNotNull { project ->
-            val stats = projectStatsById[project.getProjectId()] ?: return@mapNotNull null
+        val blockers = visibleProjects.mapNotNull { project ->
+            val stats = project.tasks ?: return@mapNotNull null
             when {
                 stats.failed > 0 -> BlockerItem(
                     project = project,
-                    summary = "${project.name}: ${stats.failed} failed • ${stats.activeSessions} active session${if (stats.activeSessions == 1) "" else "s"}",
+                    summary = "${project.name}: ${stats.failed} failed • ${project.activeSessions} active session${if (project.activeSessions == 1) "" else "s"}",
                     severity = 0,
                 )
                 stats.pending > 0 -> BlockerItem(
@@ -708,35 +609,6 @@ class TaskListActivity : AppCompatActivity() {
         ).show()
     }
 
-    private fun dashboardSortRank(status: TaskStatus): Int {
-        return when (status) {
-            TaskStatus.PENDING -> 0
-            TaskStatus.IN_PROGRESS -> 1
-            TaskStatus.APPROVED -> 2
-            TaskStatus.COMPLETED -> 3
-            TaskStatus.FAILED -> 4
-            TaskStatus.REJECTED -> 5
-            TaskStatus.TIMEOUT -> 6
-            TaskStatus.CANCELLED -> 7
-        }
-    }
-
-    private fun submitTasks(tasks: List<Task>) {
-        taskAdapter.submitList(
-            tasks.sortedWith(
-                compareBy<Task> { dashboardSortRank(it.status) }
-                    .thenByDescending { it.priority }
-                    .thenByDescending { it.createdAt }
-            )
-        )
-    }
-
-    private fun updateEmptyState(tasks: List<Task>) {
-        val hasTasks = tasks.isNotEmpty()
-        binding.emptyView.visibility = if (hasTasks) View.GONE else View.VISIBLE
-        binding.recyclerView.visibility = if (hasTasks) View.VISIBLE else View.GONE
-    }
-
     private fun scrollToSection(target: View) {
         val topInset = resources.getDimensionPixelSize(R.dimen.space_md)
         binding.taskListScrollView.post {
@@ -744,19 +616,9 @@ class TaskListActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateSequenceIndicator(visible: Int, total: Int) {
-        if (total > 0 && binding.recyclerView.visibility == View.VISIBLE) {
-            binding.sequenceIndicator.text = "$visible of $total"
-            binding.sequenceIndicator.visibility = View.VISIBLE
-        } else {
-            binding.sequenceIndicator.visibility = View.GONE
-        }
-    }
-
     private fun applyVisibleFilters() {
-        val query = binding.searchInput.text?.toString()?.trim()?.lowercase().orEmpty()
-
-        val visibleProjects = if (query.isBlank()) {
+        val query = searchText().lowercase()
+        visibleProjects = if (query.isBlank()) {
             latestProjects
         } else {
             latestProjects.filter { project ->
@@ -767,36 +629,7 @@ class TaskListActivity : AppCompatActivity() {
         }
         projectProgressAdapter.submitList(visibleProjects)
         renderOverviewDetails()
-
-        if (allProjectTasks.isNotEmpty()) {
-            buildGroupedList()
-            return
-        }
-
-        val tasksForMode = when (currentTaskFilterMode) {
-            TaskFilterMode.ALL -> latestTasks
-            TaskFilterMode.PENDING -> latestTasks.filter { it.status == TaskStatus.PENDING }
-            TaskFilterMode.ACTIVE -> latestTasks.filter {
-                it.status == TaskStatus.IN_PROGRESS || it.status == TaskStatus.APPROVED
-            }
-            TaskFilterMode.DONE -> latestTasks.filter { it.status == TaskStatus.COMPLETED }
-            TaskFilterMode.FAILED -> latestTasks.filter {
-                it.status == TaskStatus.FAILED || it.status == TaskStatus.REJECTED || it.status == TaskStatus.TIMEOUT
-            }
-        }
-
-        val visibleTasks = if (query.isBlank()) {
-            tasksForMode
-        } else {
-            tasksForMode.filter { task ->
-                task.title.lowercase().contains(query) ||
-                        task.description.lowercase().contains(query) ||
-                        task.status.name.lowercase().contains(query)
-            }
-        }
-        submitTasks(visibleTasks)
-        updateEmptyState(visibleTasks)
-        updateSequenceIndicator(visibleTasks.size, latestTasks.size)
+        showTasks()
     }
 
     private fun sortProjectsForDisplay(projects: List<Project>): List<Project> {
@@ -806,48 +639,50 @@ class TaskListActivity : AppCompatActivity() {
         )
     }
 
-    private fun buildGroupedList() {
-        val adapter = groupedTaskAdapter ?: return
-        val query = binding.searchInput.text?.toString()?.trim()?.lowercase().orEmpty()
+    /** One header for each project that has Tasks of the chosen kind, and the Tasks of the opened ones. */
+    private fun showTasks() {
+        val searching = searchText().isNotEmpty()
+        val found = searchResult?.getOrNull()?.filter(::matchesChip)?.groupBy { it.projectId }
         val items = mutableListOf<GroupedTaskAdapter.ListItem>()
-
         for (project in latestProjects) {
             val projectId = project.getProjectId()
-            val (_, tasks) = allProjectTasks[projectId] ?: continue
-
-            val filtered = tasks.filter { task ->
-                val status = resolveOrchestTaskStatus(task)
-                val matchesFilter = when (currentTaskFilterMode) {
-                    TaskFilterMode.ALL -> true
-                    TaskFilterMode.PENDING -> status == "pending"
-                    TaskFilterMode.ACTIVE -> status in setOf("in_progress", "running", "executing", "approved")
-                    TaskFilterMode.DONE -> status in setOf("completed", "done", "success")
-                    TaskFilterMode.FAILED -> status in setOf("failed", "timeout", "rejected")
-                }
-                val matchesQuery = query.isBlank() ||
-                        task.title.lowercase().contains(query) ||
-                        task.description?.lowercase()?.contains(query) == true
-                matchesFilter && matchesQuery
-            }
-
-            if (filtered.isNotEmpty()) {
-                val isExpanded = projectId in expandedProjectIds
-                items.add(GroupedTaskAdapter.ListItem.Header(projectId, project.name, filtered.size, isExpanded))
-                if (isExpanded) {
-                    filtered.forEach { items.add(GroupedTaskAdapter.ListItem.Task(it)) }
-                }
-            }
+            val tasks = if (searching) found?.get(projectId) else loadedTasks[projectId]?.filter(::matchesChip)
+            val count = if (searching) tasks?.size ?: 0 else project.tasks?.let(::countForChip) ?: 0
+            if (count == 0) continue
+            val isExpanded = projectId in expandedProjectIds
+            items.add(GroupedTaskAdapter.ListItem.Header(projectId, project.name, count, isExpanded))
+            if (isExpanded) tasks?.forEach { items.add(GroupedTaskAdapter.ListItem.Task(it)) }
         }
+        groupedTaskAdapter.submitList(items)
 
-        if (binding.recyclerView.adapter !== adapter) {
-            binding.recyclerView.adapter = adapter
-        }
-        adapter.submitList(items)
-
-        val hasTasks = items.isNotEmpty()
-        binding.emptyView.visibility = if (hasTasks) View.GONE else View.VISIBLE
         binding.recyclerView.visibility = View.VISIBLE
-        binding.sequenceIndicator.visibility = View.GONE
+        binding.emptyView.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+        binding.emptyView.text = when {
+            orchestratorApiClient == null -> "Orchestrator not configured. Please configure it in Settings."
+            !projectsAnswered -> "Loading…"
+            searching && searchResult == null -> "Searching…"
+            searching -> searchResult?.exceptionOrNull()?.message ?: "No Task matches."
+            else -> "No tasks available"
+        }
+    }
+
+    private fun countForChip(tasks: TaskStatsResponse) = when (currentTaskFilterMode) {
+        TaskFilterMode.ALL -> tasks.total
+        TaskFilterMode.PENDING -> tasks.pending
+        TaskFilterMode.ACTIVE -> tasks.running
+        TaskFilterMode.DONE -> tasks.done
+        TaskFilterMode.FAILED -> tasks.failed
+    }
+
+    private fun matchesChip(task: OrchestTask): Boolean {
+        val status = resolveOrchestTaskStatus(task)
+        return when (currentTaskFilterMode) {
+            TaskFilterMode.ALL -> true
+            TaskFilterMode.PENDING -> status == "pending"
+            TaskFilterMode.ACTIVE -> status in setOf("in_progress", "running", "executing", "approved")
+            TaskFilterMode.DONE -> status in setOf("completed", "done", "success")
+            TaskFilterMode.FAILED -> status in setOf("failed", "timeout", "rejected")
+        }
     }
 
     private fun resolveOrchestTaskStatus(task: OrchestTask) = when {
@@ -860,13 +695,6 @@ class TaskListActivity : AppCompatActivity() {
         startActivity(Intent(this, TaskDetailActivity::class.java).apply {
             putExtra("task_id", task.taskId)
         })
-    }
-
-    private fun viewTaskDetails(task: Task) {
-        val intent = Intent(this, TaskDetailActivity::class.java).apply {
-            putExtra("task_id", task.taskId)
-        }
-        startActivity(intent)
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
@@ -885,7 +713,7 @@ class TaskListActivity : AppCompatActivity() {
                 true
             }
             R.id.action_refresh -> {
-                viewModel.refreshAll()
+                refresh()
                 Snackbar.make(binding.root, "Syncing with Orchestrator...", Snackbar.LENGTH_SHORT).show()
                 true
             }

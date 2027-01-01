@@ -26,7 +26,10 @@ import com.user.ui.FailureSummary
 import com.user.ui.OrchestrationStateRenderer
 import com.user.ui.OutputHighlighter
 import com.user.ui.TimeFormatUtils
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 
 class SessionDetailActivity : AppCompatActivity() {
@@ -48,6 +51,7 @@ class SessionDetailActivity : AppCompatActivity() {
     private var latestLogs: List<RecentActivity> = emptyList()
     private var wsLogEntries: MutableList<LogEntry> = mutableListOf()
     private var latestSummary: MobileSessionSummaryResponse? = null
+    private var loadJob: Job? = null
     private var latestCheckpoints: MobileCheckpointListResponse? = null
     private var currentIntervention: InterventionRequest? = null
     private var isWebSocketOffline = false
@@ -129,10 +133,9 @@ class SessionDetailActivity : AppCompatActivity() {
         sseClient?.let { sse ->
             sse.connect(sessionId)
             lifecycleScope.launch {
-                sse.eventStream.collect { event ->
-                    if (SseStreamHelper.isLifecycleRelevant(event)) {
-                        loadSessionData(showToast = false)
-                    }
+                // Events that arrive during a load ask for one more load, not one each.
+                sse.eventStream.filter(SseStreamHelper::isLifecycleRelevant).conflate().collect {
+                    loadSessionData(showToast = false)?.join()
                 }
             }
         }
@@ -168,13 +171,14 @@ class SessionDetailActivity : AppCompatActivity() {
         sheet.show(supportFragmentManager, "checkpoints")
     }
 
-    private fun loadSessionData(showToast: Boolean) {
+    private fun loadSessionData(showToast: Boolean): Job? {
         val client = orchestratorClient ?: run {
             binding.sessionSummary.text = "Orchestrator is not configured on this device."
-            return
+            return null
         }
 
-        lifecycleScope.launch {
+        loadJob?.cancel()
+        loadJob = lifecycleScope.launch {
             client.getSessionSummary(sessionId).onSuccess { summary ->
                 latestSummary = summary
                 bindSummary(summary)
@@ -219,6 +223,7 @@ class SessionDetailActivity : AppCompatActivity() {
             }
 
         }
+        return loadJob
     }
 
     private fun bindSummary(summary: MobileSessionSummaryResponse) {

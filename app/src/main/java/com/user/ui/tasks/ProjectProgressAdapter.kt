@@ -23,17 +23,6 @@ class ProjectProgressAdapter(
     private val onProjectLongClickListener: ((Project) -> Unit)? = null,
 ) : ListAdapter<Project, ProjectProgressAdapter.ProjectViewHolder>(ProjectDiffCallback()) {
 
-    data class ProjectStats(
-        val running: Int = 0,
-        val pending: Int = 0,
-        val completed: Int = 0,
-        val total: Int = 0,
-        val failed: Int = 0,
-        val activeSessions: Int = 0
-    )
-
-    private val statsByProjectId = mutableMapOf<String, ProjectStats>()
-
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ProjectViewHolder {
         val view = LayoutInflater.from(parent.context)
             .inflate(R.layout.item_project_progress, parent, false)
@@ -41,16 +30,7 @@ class ProjectProgressAdapter(
     }
 
     override fun onBindViewHolder(holder: ProjectViewHolder, position: Int) {
-        val project = getItem(position)
-        holder.bind(project, statsByProjectId[project.getProjectId()])
-    }
-
-    fun updateProjectStats(projectId: String, stats: ProjectStats) {
-        statsByProjectId[projectId] = stats
-        val index = currentList.indexOfFirst { it.getProjectId() == projectId }
-        if (index >= 0) {
-            notifyItemChanged(index)
-        }
+        holder.bind(getItem(position))
     }
 
     inner class ProjectViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
@@ -63,17 +43,18 @@ class ProjectProgressAdapter(
         private val projectProgressBar: ProgressBar = itemView.findViewById(R.id.projectProgressBar)
         private val pinProjectButton: ImageButton = itemView.findViewById(R.id.pinProjectButton)
 
-        fun bind(project: Project, stats: ProjectStats?) {
+        fun bind(project: Project) {
             projectName.text = project.name
 
+            val stats = project.tasks
             if (stats != null) {
                 updateWithStats(
                     running = stats.running,
                     pending = stats.pending,
-                    completed = stats.completed,
+                    completed = stats.done,
                     total = stats.total,
                     failed = stats.failed,
-                    activeSessions = stats.activeSessions
+                    activeSessions = project.activeSessions
                 )
             } else {
                 showEmptyState()

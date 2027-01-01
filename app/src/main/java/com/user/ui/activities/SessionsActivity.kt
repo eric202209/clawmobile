@@ -17,6 +17,7 @@ import com.user.databinding.ActivitySessionsBinding
 import com.user.service.OrchestratorApiClient
 import com.user.ui.SessionAdapter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -32,6 +33,7 @@ class SessionsActivity : AppCompatActivity() {
     private var currentPage = 1
     private val pageSize = 50
     private var loadedFromCache = false
+    private var loadJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -86,7 +88,6 @@ class SessionsActivity : AppCompatActivity() {
         }
 
         loadCachedSessions()
-        loadSessions()
         loadProjectFilterChips()
         startAutoPoll()
     }
@@ -160,7 +161,8 @@ class SessionsActivity : AppCompatActivity() {
             binding.offlineBanner.showWithTimestamp(null)
             return
         }
-        lifecycleScope.launch {
+        loadJob?.cancel()
+        loadJob = lifecycleScope.launch {
             binding.swipeRefresh.isRefreshing = true
             client.listSessions(
                 status = currentStatusFilter,

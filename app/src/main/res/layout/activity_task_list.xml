@@ -680,18 +680,6 @@
             android:textSize="16sp"
             android:visibility="gone" />
 
-        <TextView
-            android:id="@+id/sequenceIndicator"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/space_lg"
-            android:layout_marginEnd="@dimen/space_lg"
-            android:layout_marginTop="@dimen/space_sm"
-            android:gravity="end"
-            android:textColor="@color/text_secondary"
-            android:textSize="12sp"
-            android:visibility="gone" />
-
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/recyclerView"
             android:layout_width="match_parent"

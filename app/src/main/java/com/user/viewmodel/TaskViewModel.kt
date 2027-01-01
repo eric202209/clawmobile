@@ -6,7 +6,6 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import com.user.data.DashboardSummary
 import com.user.data.MobileTaskDetailResponse
-import com.user.data.OrchestTask
 import com.user.data.RecentActivity
 import com.user.data.Task
 import com.user.data.TaskStatus
@@ -22,15 +21,6 @@ import kotlinx.coroutines.launch
 class TaskViewModel(
     private val orchestratorClient: OrchestratorApiClient? = null
 ) : ViewModel() {
-
-    private val _allTasks = MutableLiveData<List<Task>>()
-    val allTasks: LiveData<List<Task>> = _allTasks
-
-    private val _pendingTasks = MutableLiveData<List<Task>>()
-    val pendingTasks: LiveData<List<Task>> = _pendingTasks
-
-    private val _runningTasks = MutableLiveData<List<Task>>()
-    val runningTasks: LiveData<List<Task>> = _runningTasks
 
     // Orchestrator stats
     private val _orchestratorStats = MutableLiveData<DashboardSummary?>(null)
@@ -81,76 +71,6 @@ class TaskViewModel(
         }
     }
 
-    /** Load the tasks of all projects. */
-    fun loadOrchestratorTasks() {
-        if (orchestratorClient == null) {
-            _allTasks.value = emptyList()
-            return
-        }
-
-        CoroutineScope(Dispatchers.Main).launch {
-            Log.d("TaskViewModel", "Loading tasks from Orchestrator API...")
-
-            val allOrchestTasks = mutableListOf<OrchestTask>()
-
-            // First, get all projects
-            orchestratorClient.getProjects().onSuccess { projects ->
-                _orchestratorWarning.value = null
-                Log.d("TaskViewModel", "Fetched ${projects.size} projects from Orchestrator")
-
-                // Fetch tasks for each project
-                projects.forEach { project ->
-                    orchestratorClient.getProjectTasks(project.getProjectId()).onSuccess { tasks ->
-                        Log.d("TaskViewModel", "Fetched ${tasks.size} tasks for project ${project.name}")
-                        allOrchestTasks.addAll(tasks)
-                    }.onFailure { error ->
-                        Log.w("TaskViewModel", "Failed to fetch tasks for project ${project.name}: ${error.message}")
-                    }
-                }
-
-                // Convert OrchestTask to local Task model and update UI
-                val convertedTasks = allOrchestTasks.map { orchestTask ->
-                    orchestTask.toLocalTask()
-                }
-
-                Log.d("TaskViewModel", "Successfully loaded ${convertedTasks.size} tasks from Orchestrator API")
-                _allTasks.value = convertedTasks
-                _pendingTasks.value = convertedTasks.filter { it.status == TaskStatus.PENDING }
-                _runningTasks.value = convertedTasks.filter {
-                    it.status == TaskStatus.IN_PROGRESS || it.status == TaskStatus.APPROVED
-                }
-
-                // Log task status breakdown for debugging
-                val pendingCount = convertedTasks.count { it.status == TaskStatus.PENDING }
-                val inProgressCount = convertedTasks.count {
-                    it.status == TaskStatus.IN_PROGRESS || it.status == TaskStatus.APPROVED
-                }
-                val completedCount = convertedTasks.count { it.status == TaskStatus.COMPLETED }
-                Log.d("TaskViewModel", "Orchestrator task breakdown - Pending: $pendingCount, In Progress: $inProgressCount, Completed: $completedCount")
-            }.onFailure { error ->
-                Log.w("TaskViewModel", "Failed to load Orchestrator tasks: ${error.message}")
-                _orchestratorWarning.value = error.message ?: "Unable to sync tasks from Orchestrator."
-            }
-        }
-    }
-
-    /**
-     * Convert an OrchestTask from the API to a local Task model
-     */
-    private fun com.user.data.OrchestTask.toLocalTask(): Task {
-        return Task(
-            taskId = this.taskId,
-            sessionId = "",
-            title = this.title,
-            description = this.description ?: "",
-            status = parseStatus(this.status),
-            priority = this.priority,
-            createdAt = System.currentTimeMillis(),
-            updatedAt = System.currentTimeMillis(),
-            metadata = null
-        )
-    }
-
     private fun MobileTaskDetailResponse.toLocalTask(): Task {
         return Task(
             taskId = id.toString(),
@@ -181,11 +101,6 @@ class TaskViewModel(
             "cancelled", "canceled" -> TaskStatus.CANCELLED
             else -> TaskStatus.PENDING  // Default to pending for unknown statuses
         }
-    }
-
-    fun refreshAll() {
-        loadOrchestratorTasks()
-        loadOrchestratorStats()
     }
 
     /** Load one task. If that fails, a task that is already shown stays. */

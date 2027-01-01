@@ -162,4 +162,34 @@ class OrchestratorApiClientTest {
         val invalid = OrchestratorApiClient(OrchestratorEndpoint({ "not an address" }, { "key" }))
         assertTrue(invalid.testConnection().isFailure)
     }
+
+    @Test
+    fun aSearchReadsEveryPageOnce() = runTest {
+        fun page(ids: IntRange) = ids.joinToString(",", """{"tasks":[""", """],"total":201}""") {
+            """{"id":$it,"project_id":3,"title":"t","status":"done","created_at":""}"""
+        }
+        answer(page(1..200))
+        answer(page(200..201)) // One moved to the next page meanwhile.
+        val found = client.searchTasks("50% & more").getOrThrow()
+        assertEquals((1..201).map { it.toString() }, found.map { it.taskId })
+        assertEquals("3", found.first().projectId)
+        val url = server.takeRequest().requestUrl!!
+        assertEquals("/api/v1/mobile/tasks", url.encodedPath)
+        assertEquals("50% & more", url.queryParameter("search"))
+        assertEquals("2", server.takeRequest().requestUrl!!.queryParameter("page"))
+    }
+
+    @Test
+    fun aFailedSearchIsNotAnEmptyOne() = runTest {
+        answer("""{"detail":"Not now"}""", 503)
+        assertTrue(client.searchTasks("x").error().contains("Not now"))
+    }
+
+    @Test
+    fun projectsCarryTheirCounts() = runTest {
+        answer("""{"projects":[{"id":1,"name":"a","active_sessions":2,"tasks":{"total":3,"failed":1}},{"id":2,"name":"b"}]}""")
+        val (new, old) = client.getProjects().getOrThrow()
+        assertEquals(listOf(3, 1, 2), listOf(new.tasks?.total, new.tasks?.failed, new.activeSessions))
+        assertEquals(null, old.tasks)
+    }
 }

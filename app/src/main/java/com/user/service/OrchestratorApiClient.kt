@@ -33,6 +33,7 @@ import com.user.data.ProjectTasksResponse
 import com.user.data.ProjectTreeResponse
 import com.user.data.ReplanResponse
 import com.user.data.TaskChangeSetResponse
+import com.user.data.TaskSearchResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -61,6 +62,9 @@ class OrchestratorApiClient(private val endpoint: OrchestratorEndpoint) {
 
         // Stop, Start and Accept answer only when the work is done.
         private const val ACTION_TIMEOUT_SECONDS = 120L
+
+        // The most the server gives in one page.
+        private const val SEARCH_PAGE_SIZE = 200
     }
 
     private val client = Transport.client.newBuilder()
@@ -187,6 +191,22 @@ class OrchestratorApiClient(private val endpoint: OrchestratorEndpoint) {
     suspend fun getProjectTasks(projectId: String): Result<List<OrchestTask>> =
         get<ProjectTasksResponse>("load the Tasks of project $projectId", "projects/$projectId/tasks")
             .map { response -> response.tasks.map { it.toOrchestTask() } }
+
+    /** All Tasks whose title or description contains [text], from every project. */
+    suspend fun searchTasks(text: String): Result<List<OrchestTask>> {
+        val found = mutableListOf<OrchestTask>()
+        var page = 1
+        while (true) {
+            val response = get<TaskSearchResponse>(
+                "search the Tasks", "tasks",
+                mapOf("search" to text, "page" to page, "per_page" to SEARCH_PAGE_SIZE)
+            ).getOrElse { return Result.failure(it) }
+            found += response.tasks.map { it.toOrchestTask() }
+            if (response.tasks.isEmpty() || page * SEARCH_PAGE_SIZE >= response.total) break
+            page++
+        }
+        return Result.success(found.distinctBy { it.taskId })
+    }
 
     private fun OrchestTaskResponse.toOrchestTask(): OrchestTask {
         return OrchestTask(

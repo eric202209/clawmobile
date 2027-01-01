@@ -88,7 +88,11 @@ data class Project(
     @SerializedName("created_at")
     val createdAt: String = "",
     @SerializedName("updated_at")
-    val updatedAt: String = ""
+    val updatedAt: String = "",
+    @SerializedName("active_sessions")
+    val activeSessions: Int = 0,
+    /** Counts of its Tasks; missing from a server that is older than this app. */
+    val tasks: TaskStatsResponse? = null
 ) {
     // Return id if set, otherwise projectId for backwards compatibility
     fun getProjectId(): String = if (id.isNotEmpty()) id else _projectId
@@ -170,6 +174,12 @@ data class ProjectTasksResponse(
     val tasks: List<OrchestTaskResponse>,
     @SerializedName("total")
     val total: Int
+)
+
+/** One page of the Tasks that match a search in all projects. */
+data class TaskSearchResponse(
+    val tasks: List<OrchestTaskResponse> = emptyList(),
+    val total: Int = 0
 )
 
 /**
