@@ -2,6 +2,7 @@ package com.user.data
 
 import android.content.Context
 import com.user.BuildConfig
+import com.user.service.Transport
 
 class PrefsManager(context: Context) {
     private val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -54,6 +55,16 @@ class PrefsManager(context: Context) {
     var unencryptedOrigins: Set<String>
         get() = prefs.getStringSet("unencrypted_origins", emptySet()) ?: emptySet()
         set(value) = prefs.edit().putStringSet("unencrypted_origins", value).apply()
+
+    /** Saved addresses without permission. An earlier version stored them and did not ask. */
+    val originsToAllow: Set<String>
+        get() = Transport.unencryptedOrigins(
+            listOf(
+                serverUrl.takeIf { gatewayToken.isNotBlank() }.orEmpty(),
+                orchestratorServerUrl,
+                githubApiUrl.takeIf { githubToken.isNotBlank() }.orEmpty()
+            )
+        ) - unencryptedOrigins
 
     // ── GitHub Integration ───────────────────────────────────
     var githubApiUrl: String

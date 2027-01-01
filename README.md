@@ -142,7 +142,7 @@ Gateway URL:      http://192.xxx.x.xx:18789
 
 **Encryption**
 
-Prefer `https://` addresses. The certificate must be one that Android trusts, for example from `tailscale serve`. For an `http://` address the app asks once before it sends your key: a private address alone does not encrypt anything, but Tailscale and an SSH tunnel do.
+Prefer `https://` addresses. The certificate must be one that Android trusts, for example from `tailscale serve`. For an `http://` address the app asks once before it sends your key, also after an update from a version that did not ask: a private address alone does not encrypt anything, but Tailscale and an SSH tunnel do.
 
 ### Get Credentials
 
@@ -184,7 +184,7 @@ openclaw gateway call device.pair.approve --params '{"requestId":"<id>"}' --json
 | Pairing required on every launch | Use real device (emulator clears data on restart) |
 | `Software caused connection abort` | Add `-o ServerAliveInterval=30` to SSH tunnel |
 | Orchestrator sessions not loading | Verify Orchestrator URL and API key in Settings |
-| "The connection … is not encrypted" | Save the address in Settings and allow it, or use https |
+| "The connection … is not encrypted" | Tap Save in Settings and choose **Allow this address**, or use https |
 | "Enter your keys again" | Android lost the key that decrypts them; enter the token and API key again |
 | Intervention notifications not firing | Check that POST_NOTIFICATIONS permission is granted |
 | KSP build errors | Ensure KSP version prefix matches Kotlin version in `libs.versions.toml` |

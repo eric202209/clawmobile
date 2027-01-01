@@ -117,7 +117,7 @@ class CredentialStoreTest {
     }
 }
 
-private class FakePreferences : SharedPreferences {
+internal class FakePreferences : SharedPreferences {
     val values = HashMap<String, Any?>()
 
     override fun getAll() = values
@@ -127,7 +127,8 @@ private class FakePreferences : SharedPreferences {
     override fun getInt(key: String, default: Int) = throw UnsupportedOperationException()
     override fun getLong(key: String, default: Long) = throw UnsupportedOperationException()
     override fun getFloat(key: String, default: Float) = throw UnsupportedOperationException()
-    override fun getStringSet(key: String, default: Set<String>?) = throw UnsupportedOperationException()
+    @Suppress("UNCHECKED_CAST")
+    override fun getStringSet(key: String, default: Set<String>?) = values[key] as Set<String>? ?: default
     override fun registerOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
     override fun unregisterOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
 
@@ -138,7 +139,7 @@ private class FakePreferences : SharedPreferences {
         override fun putString(key: String, value: String?) = later { values[key] = value }
         override fun putBoolean(key: String, value: Boolean) = later { values[key] = value }
         override fun remove(key: String) = later { values.remove(key) }
-        override fun putStringSet(key: String, value: Set<String>?) = throw UnsupportedOperationException()
+        override fun putStringSet(key: String, value: Set<String>?) = later { values[key] = value }
         override fun putInt(key: String, value: Int) = throw UnsupportedOperationException()
         override fun putLong(key: String, value: Long) = throw UnsupportedOperationException()
         override fun putFloat(key: String, value: Float) = throw UnsupportedOperationException()

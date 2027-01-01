@@ -1,6 +1,7 @@
 package com.user.service
 
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import java.io.IOException
 
@@ -37,10 +38,14 @@ object Transport {
         HttpUrl.Builder().scheme(url.scheme).host(url.host).port(url.port).build()
             .toString().trimEnd('/')
 
+    /** The origins among [urls] that need the user's permission. */
+    fun unencryptedOrigins(urls: List<String>): Set<String> =
+        urls.mapNotNull { it.toHttpUrlOrNull() }.filter(::needsPermission).map(::origin).toSet()
+
     private fun isThisPhone(host: String): Boolean =
         host == "localhost" || host == "::1" || Regex("""127\.\d+\.\d+\.\d+""").matches(host)
 }
 
 class UnencryptedConnectionException(origin: String) : IOException(
-    "The connection to $origin is not encrypted. Save the address in Settings to allow it, or use https."
+    "The connection to $origin is not encrypted and not allowed yet. Tap Save in Settings and allow it, or use https."
 )

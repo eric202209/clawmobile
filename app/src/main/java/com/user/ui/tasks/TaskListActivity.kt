@@ -27,6 +27,7 @@ import com.user.data.TaskStatus
 import com.user.databinding.ActivityTaskListBinding
 import com.user.service.OrchestratorApiClient
 import com.user.ui.CommandAssist
+import com.user.ui.askForSavedAddresses
 import com.user.ui.activities.SessionsActivity
 import com.user.ui.tasks.ProjectProgressAdapter
 import com.user.viewmodel.TaskViewModel
@@ -125,10 +126,15 @@ class TaskListActivity : AppCompatActivity() {
         setupProjectRecyclerView()
         setupViewModel()
         setupObservers()
+        askForSavedAddresses(prefsManager) { refresh() }
     }
 
     override fun onResume() {
         super.onResume()
+        refresh()
+    }
+
+    private fun refresh() {
         viewModel.refreshAll()
         loadProjectsFromOrchestrator()
     }

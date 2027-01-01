@@ -36,6 +36,7 @@ import com.user.databinding.ActivityMainBinding
 import com.user.databinding.BottomSheetAttachmentBinding
 import com.user.service.AgentInfo
 import com.user.ui.ChatAdapter
+import com.user.ui.askForSavedAddresses
 import com.user.ui.tasks.TaskListActivity
 import com.user.util.UiState
 import com.user.viewmodel.ChatViewModel
@@ -143,6 +144,7 @@ class MainActivity : AppCompatActivity() {
 
         applyToolbarIconTints()
         ViewCompat.requestApplyInsets(binding.root)
+        askForSavedAddresses(prefsManager) { viewModel.connect() }
     }
 
     override fun onStart() {

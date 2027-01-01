@@ -3,6 +3,7 @@ package com.user.ui.activities
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
+import android.widget.EditText
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -20,13 +21,13 @@ import com.user.service.GatewayProviderStatusClient
 import com.user.service.OrchestratorApiClient
 import com.user.service.OrchestratorEndpoint
 import com.user.service.Transport
+import com.user.ui.askForUnencrypted
 import com.user.util.GatewaySettingsValidator
 import com.user.util.ValidationResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** Settings for the Gateway, Orchestrator and GitHub connections; each of them is optional. */
 class SettingsActivity : AppCompatActivity() {
@@ -112,6 +113,7 @@ class SettingsActivity : AppCompatActivity() {
         val problems = GatewaySettingsValidator.orchestratorProblems(orchestratorUrl, orchestratorKey, gatewayToken)
         binding.orchestratorServerUrlInput.error = problems.url
         binding.orchestratorApiKeyInput.error = problems.key
+        showFirstError(binding.orchestratorServerUrlInput, binding.orchestratorApiKeyInput)
         if (problems.url != null || problems.key != null) return
 
         val gateway = when (val result = validateGateway(tokenRequired = orchestratorUrl.isBlank())) {
@@ -136,7 +138,7 @@ class SettingsActivity : AppCompatActivity() {
             prefs.githubDefaultRepo = binding.githubDefaultRepoInput.text.toString().trim()
             prefs.gatewayAlertsEnabled = binding.gatewayAlertsSwitch.isChecked
             // A permission ends when its address is no longer used.
-            prefs.unencryptedOrigins = prefs.unencryptedOrigins intersect unencryptedOrigins(used)
+            prefs.unencryptedOrigins = prefs.unencryptedOrigins intersect Transport.unencryptedOrigins(used)
 
             Toast.makeText(this, R.string.settings_saved, Toast.LENGTH_LONG).show()
             // At the first start no other screen is open behind this one.
@@ -145,25 +147,13 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun unencryptedOrigins(urls: List<String>): Set<String> =
-        urls.mapNotNull { it.toHttpUrlOrNull() }
-            .filter(Transport::needsPermission)
-            .map(Transport::origin)
-            .toSet()
-
     /** Runs [proceed] at once, or after the user allowed the unencrypted addresses in [urls]. */
-    private fun withTransportPermission(vararg urls: String, proceed: () -> Unit) {
-        val open = unencryptedOrigins(urls.toList()) - prefs.unencryptedOrigins
-        if (open.isEmpty()) return proceed()
-        AlertDialog.Builder(this)
-            .setTitle(R.string.unencrypted_title)
-            .setMessage(getString(R.string.unencrypted_message, open.joinToString("\n")))
-            .setPositiveButton(R.string.unencrypted_allow) { _, _ ->
-                prefs.unencryptedOrigins = prefs.unencryptedOrigins + open
-                proceed()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+    private fun withTransportPermission(vararg urls: String, proceed: () -> Unit) =
+        askForUnencrypted(prefs, Transport.unencryptedOrigins(urls.toList()), proceed)
+
+    /** The field with an error can be outside the visible part of this long screen. */
+    private fun showFirstError(vararg fields: EditText) {
+        fields.firstOrNull { it.error != null }?.requestFocus()
     }
 
     override fun onSupportNavigateUp(): Boolean {
@@ -221,6 +211,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.gatewayHostInput.error = invalid?.hostError
         binding.gatewayPortInput.error = invalid?.portError
         binding.gatewayTokenInput.error = invalid?.tokenError
+        showFirstError(binding.gatewayHostInput, binding.gatewayPortInput, binding.gatewayTokenInput)
         if (result is ValidationResult.Valid) binding.serverUrlInput.setText(result.settings.baseUrl)
         return result
     }
