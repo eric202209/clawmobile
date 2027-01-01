@@ -26,6 +26,7 @@ data class WorkspaceReview(
 
     companion object {
         private const val MAX_FILES = 20
+        private const val MAX_LIMITATION = 700
 
         fun of(
             status: TaskStatus,
@@ -62,7 +63,8 @@ data class WorkspaceReview(
             return WorkspaceReview(
                 visible = true,
                 // The mobile key names no user, so it cannot confirm deletions.
-                canAccept = done && (readyWithoutChangeSet || (latest != null && latest.deletedCount == 0)),
+                canAccept = done && response?.acceptanceRefusal.isNullOrBlank() &&
+                    (readyWithoutChangeSet || (latest != null && latest.deletedCount == 0)),
                 canRequestChanges = true,
                 canReject = done && latest != null,
                 taskExecutionId = reviewedId,
@@ -82,6 +84,11 @@ data class WorkspaceReview(
                 val decision = response.reviewDecision
                 if (decision?.heldForReview == true && !decision.reason.isNullOrBlank()) {
                     add("Held for review: ${readable(decision.reason)}")
+                }
+                response.acceptanceRefusal?.takeIf { it.isNotBlank() }?.let { add("Cannot be accepted: $it") }
+                decision?.verification?.limitation?.takeIf { it.isNotBlank() }?.let {
+                    val cut = if (it.length > MAX_LIMITATION) it.take(MAX_LIMITATION) + "…" else it
+                    add("Checks: $cut")
                 }
                 val warnings = (changeSet.warningFlags + decision?.warningFlags.orEmpty()).distinct()
                 if (warnings.isNotEmpty()) add("Warnings: ${warnings.joinToString { readable(it) }}")

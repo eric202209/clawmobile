@@ -274,6 +274,13 @@ data class ReviewDecision(
     val changedCount: Int = 0,
     @SerializedName("warning_flags")
     val warningFlags: List<String> = emptyList(),
+    @SerializedName("task_behavior_verification")
+    val verification: VerificationEvidence? = null,
+)
+
+/** What the checks of the changes leave open, as Orchestrator says it. */
+data class VerificationEvidence(
+    val limitation: String? = null,
 )
 
 data class TaskChangeSetPayload(
@@ -315,6 +322,9 @@ data class TaskChangeSetResponse(
     val reviewDecision: ReviewDecision? = null,
     @SerializedName("recorded_at")
     val recordedAt: String? = null,
+    /** Why Orchestrator would refuse Accept for these changes; older servers do not say. */
+    @SerializedName("acceptance_refusal")
+    val acceptanceRefusal: String? = null,
     @SerializedName("publication_unresolved")
     val publicationUnresolved: Boolean = false,
     @SerializedName("earlier_candidate")

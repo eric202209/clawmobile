@@ -53,6 +53,17 @@ class WorkspaceReviewTest {
     }
 
     @Test
+    fun whatOrchestratorWouldRefuseIsNotOffered() {
+        val refused = changes(more = ", \"acceptance_refusal\": \"1 test(s) fail\"")
+        val review = WorkspaceReview.of(TaskStatus.COMPLETED, "ready", refused)
+        assertFalse(review.canAccept)
+        assertTrue(review.visible && review.canRequestChanges && review.canReject)
+        assertTrue(WorkspaceReview.facts(refused).contains("Cannot be accepted: 1 test(s) fail"))
+        val allowed = changes(more = ", \"acceptance_refusal\": null")
+        assertTrue(WorkspaceReview.of(TaskStatus.COMPLETED, "ready", allowed).canAccept)
+    }
+
+    @Test
     fun aFailedOrStoppedTaskWithChangesCanOnlyBeSentBack() {
         for (status in listOf(TaskStatus.FAILED, TaskStatus.CANCELLED)) {
             val review = WorkspaceReview.of(status, "not_created", changes())
@@ -94,6 +105,15 @@ class WorkspaceReviewTest {
                 "Only file names are shown here. The dashboard shows the differences.",
             WorkspaceReview.facts(changes())
         )
+        val open = WorkspaceReview.facts(
+            Gson().fromJson(
+                """{"task_id": 7, "task_execution_id": 42, "change_set": {"changed_count": 1, "modified_files": ["src/a.py"]},
+                    "review_decision": {"held_for_review": true, "reason": "task_scope_requires_review",
+                        "task_behavior_verification": {"status": "x", "limitation": "1 new failure(s)"}}}""",
+                TaskChangeSetResponse::class.java
+            )
+        )
+        assertTrue(open, open.contains("\nChecks: 1 new failure(s)\n"))
         assertTrue(WorkspaceReview.facts(changes(more = ", \"publication_unresolved\": true")).contains("did not finish"))
         assertEquals("", WorkspaceReview.facts(null))
     }
