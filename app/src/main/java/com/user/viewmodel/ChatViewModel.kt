@@ -149,19 +149,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         _status.postValue("● Connected")
                         _agents.postValue(event.agents)
                     }
-                    is GatewayEvent.Disconnected -> _status.postValue("✕ Disconnected")
+                    is GatewayEvent.Disconnected -> {
+                        _showTyping.postValue(false)
+                        _status.postValue("✕ Disconnected")
+                    }
                     is GatewayEvent.StreamDelta -> {
                         _showTyping.postValue(true)
                     }
                     is GatewayEvent.StreamFinal -> {
                         _showTyping.postValue(false)
-                        handleIncomingMessage(event.fullText)
+                        // A run can end without an answer.
+                        if (event.fullText.isNotBlank()) handleIncomingMessage(event.fullText)
                     }
                     is GatewayEvent.PairingRequired -> {
                         _pairingRequired.postValue(event.deviceId)
                         _status.postValue("✕ Pairing Required")
                     }
                     is GatewayEvent.Error -> {
+                        _showTyping.postValue(false)
                         _status.postValue("✕ Error: ${event.message}")
                         _uiState.postValue(ChatErrorMapper.requestFailure(event.message))
                     }

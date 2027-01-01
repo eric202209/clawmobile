@@ -19,17 +19,25 @@ sealed class GatewayEvent {
     object Disconnected                                      : GatewayEvent()
     data class StreamDelta(val text: String)                 : GatewayEvent()
     data class StreamFinal(val fullText: String)             : GatewayEvent()
-    data class ToolCall(val name: String, val done: Boolean) : GatewayEvent()
     data class Error(val message: String)                    : GatewayEvent()
     data class AuthError(val message: String)                : GatewayEvent()
     data class PairingRequired(val deviceId: String)         : GatewayEvent()
 }
 
+/** How this phone identifies itself to the Gateway. */
+interface DeviceIdentity {
+    val deviceId: String
+    val publicKeyBase64url: String
+    fun buildSignature(signedAt: Long, credential: String, nonce: String): String
+}
+
 class GatewayClient(
     private val serverUrl: String,
     private val gatewayToken: String,
-    private val ed25519: Ed25519Manager,
-    private var currentRunId: String = ""
+    private val ed25519: DeviceIdentity,
+    private val later: (Long, () -> Unit) -> Unit = { delay, action ->
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(action, delay)
+    }
 ) {
     companion object {
         private val SCOPES = listOf(
@@ -45,6 +53,9 @@ class GatewayClient(
         .build()
 
     private var webSocket: WebSocket? = null
+
+    /** The only connection that counts. What an earlier one or its retry still does is ignored. */
+    private var listener: Listener? = null
     private var state = State.DISCONNECTED
     var shouldReconnect: Boolean = true
     private var reconnectAttempts = 0
@@ -57,7 +68,8 @@ class GatewayClient(
     var availableAgents: List<AgentInfo> = emptyList()
         private set
 
-    private val streamBuffer = StringBuilder()
+    /** Messages of this phone that have no answer yet. */
+    private val ownRuns = mutableSetOf<String>()
     private var connectFallbackTimer: android.os.Handler? = null
     private var connectFallbackRunnable: Runnable? = null
 
@@ -68,6 +80,7 @@ class GatewayClient(
 
     // ── Public API ───────────────────────────────────────────
 
+    @Synchronized
     fun connect() {
         if (state != State.DISCONNECTED) return
         shouldReconnect = true
@@ -75,7 +88,8 @@ class GatewayClient(
         _events.tryEmit(GatewayEvent.Connecting)
 
         val request = Request.Builder().url(serverUrl.trimEnd('/')).build()
-        webSocket = client.newWebSocket(request, Listener())
+        webSocket?.cancel()
+        webSocket = client.newWebSocket(request, Listener().also { listener = it })
     }
 
     /**
@@ -84,15 +98,14 @@ class GatewayClient(
      */
     fun switchAgent(agentId: String) {
         sessionKey = "agent:$agentId:main"
-        streamBuffer.clear()
     }
 
+    @Synchronized
     fun sendMessage(text: String, imageBase64: String? = null, imageMimeType: String = "image/jpeg") {
         if (state != State.READY || sessionKey.isEmpty()) {
             _events.tryEmit(GatewayEvent.Error("Not connected"))
             return
         }
-        streamBuffer.clear()
 
         // Build message string - backend expects a string, not JSON array
         // If imageBase64 is provided, we wrap it in the [image_base64:...] format for the proxy
@@ -102,6 +115,9 @@ class GatewayClient(
             text
         }
 
+        // The Gateway uses it as the id of the run that answers.
+        val runId = UUID.randomUUID().toString()
+        ownRuns += runId
         val req = JSONObject().apply {
             put("type",   "req")
             put("id",     UUID.randomUUID().toString())
@@ -110,32 +126,34 @@ class GatewayClient(
                 put("sessionKey",     sessionKey)
                 put("message",        message)
                 put("deliver",        false)
-                put("idempotencyKey", UUID.randomUUID().toString())
+                put("idempotencyKey", runId)
             })
         }
         webSocket?.send(req.toString())
     }
 
+    @Synchronized
     fun disconnect() {
+        listener = null
         shouldReconnect = false
         reconnectAttempts = 0
         state = State.DISCONNECTED
         connectFallbackRunnable?.let { connectFallbackTimer?.removeCallbacks(it) }
         webSocket?.close(1000, "User closed")
         webSocket = null
+        _events.tryEmit(GatewayEvent.Disconnected)
     }
 
-    private fun scheduleReconnect() {
+    private fun scheduleReconnect(failed: Listener) {
         if (!shouldReconnect || reconnectAttempts >= 5) return
         val delay = minOf(1500L * (reconnectAttempts + 1), 6000L)
         reconnectAttempts++
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-            if (shouldReconnect) {
-                state = State.DISCONNECTED
-                webSocket = null
-                connect()
+        later(delay) {
+            synchronized(this) {
+                // Otherwise the app was connected again or disconnected meanwhile.
+                if (listener === failed) connect()
             }
-        }, delay)
+        }
     }
 
     private fun resetReconnect() {
@@ -151,15 +169,20 @@ class GatewayClient(
 
     private inner class Listener : WebSocketListener() {
 
-        override fun onOpen(ws: WebSocket, response: Response) {
+        /** Runs [action] only for the connection that counts. */
+        private fun ifCurrent(action: () -> Unit) = synchronized(this@GatewayClient) {
+            if (listener === this) action()
+        }
+
+        override fun onOpen(ws: WebSocket, response: Response) = ifCurrent {
             state = State.HANDSHAKING
             _events.tryEmit(GatewayEvent.HandshakeStarted)
 
             // 2s fallback if no challenge arrives
             val handler = android.os.Handler(android.os.Looper.getMainLooper())
             val runnable = Runnable {
-                if (state == State.HANDSHAKING) {
-                    sendConnectFrame(ws, UUID.randomUUID().toString())
+                ifCurrent {
+                    if (state == State.HANDSHAKING) sendConnectFrame(ws, UUID.randomUUID().toString())
                 }
             }
             connectFallbackTimer = handler
@@ -169,27 +192,29 @@ class GatewayClient(
 
         override fun onMessage(ws: WebSocket, text: String) {
             if (text == "pong" || text.isBlank()) return
-            try {
-                handleMessage(ws, JSONObject(text))
-            } catch (e: Exception) { }
+            ifCurrent {
+                try {
+                    handleMessage(ws, JSONObject(text))
+                } catch (e: Exception) { }
+            }
         }
 
-        override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
+        override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) = ifCurrent {
             state = State.DISCONNECTED
             _events.tryEmit(GatewayEvent.Error(t.message ?: "Connection failed"))
-            scheduleReconnect()
+            scheduleReconnect(this)
         }
 
-        override fun onClosing(ws: WebSocket, code: Int, reason: String) {
+        override fun onClosing(ws: WebSocket, code: Int, reason: String) = ifCurrent {
             if (code == 4001) {
                 _events.tryEmit(GatewayEvent.AuthError("Token invalid (4001)"))
             }
         }
 
-        override fun onClosed(ws: WebSocket, code: Int, reason: String) {
+        override fun onClosed(ws: WebSocket, code: Int, reason: String) = ifCurrent {
             state = State.DISCONNECTED
             _events.tryEmit(GatewayEvent.Disconnected)
-            if (code != 1000) scheduleReconnect()
+            if (code != 1000) scheduleReconnect(this)
         }
     }
 
@@ -268,43 +293,40 @@ class GatewayClient(
                 _events.tryEmit(GatewayEvent.Ready(agents))
             }
 
-            // ── agent streaming ────────────────────────────────
-            type == "event" && event == "agent" -> {
+            // ── answers ────────────────────────────────────────
+            // The Gateway sends "agent" events for the same answer too. They are
+            // the raw parts of every run and can be replaced later; "chat" always
+            // holds the whole text, and "final" comes once.
+            type == "event" && event == "chat" -> {
                 val payload = msg.optJSONObject("payload") ?: return
-                val stream  = payload.optString("stream")
-                val data    = payload.optJSONObject("data")
-                val runId   = payload.optString("runId")
+                // Every client receives the events of all conversations.
+                val own = payload.optString("runId") in ownRuns
+                if (!own && payload.optString("sessionKey") != sessionKey) return
 
-                when (stream) {
-                    "assistant" -> {
-                        val delta = data?.optString("delta") ?: ""
-                        if (delta.isNotEmpty()) {
-                            currentRunId = payload.optString("runId")
-                            streamBuffer.append(delta)
-                            _events.tryEmit(GatewayEvent.StreamDelta(delta))
-                        }
+                when (payload.optString("state")) {
+                    "delta" -> _events.tryEmit(GatewayEvent.StreamDelta(chatText(payload)))
+                    "final", "aborted" -> {
+                        ownRuns -= payload.optString("runId")
+                        _events.tryEmit(GatewayEvent.StreamFinal(chatText(payload)))
                     }
-                    "lifecycle" -> {
-                        if (data?.optString("phase") == "end") {
-                            if (runId != currentRunId) return
-                            val full = streamBuffer.toString().also { streamBuffer.clear() }
-                            currentRunId = ""
-                            if (full.isNotEmpty()) {
-                                _events.tryEmit(GatewayEvent.StreamFinal(full))
-                            }
-                        }
-                    }
-                    "tool" -> {
-                        val phase = data?.optString("phase")
-                        val tool  = data?.optString("tool") ?: "tool"
-                        when (phase) {
-                            "start" -> _events.tryEmit(GatewayEvent.ToolCall(tool, false))
-                            "end"   -> _events.tryEmit(GatewayEvent.ToolCall(tool, true))
-                        }
+                    "error" -> {
+                        ownRuns -= payload.optString("runId")
+                        _events.tryEmit(
+                            GatewayEvent.Error(payload.optString("errorMessage").ifBlank { "The answer failed" })
+                        )
                     }
                 }
             }
         }
+    }
+
+    /** The text of a chat event; empty if the run has nothing to show. */
+    private fun chatText(payload: JSONObject): String {
+        val content = payload.optJSONObject("message")?.optJSONArray("content") ?: return ""
+        return (0 until content.length())
+            .mapNotNull { content.optJSONObject(it) }
+            .filter { it.optString("type") == "text" }
+            .joinToString("") { it.optString("text") }
     }
 
     // ── Connect Frame ────────────────────────────────────────

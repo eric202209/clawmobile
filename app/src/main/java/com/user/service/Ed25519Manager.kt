@@ -20,7 +20,7 @@ import org.bouncycastle.jce.provider.BouncyCastleProvider
  * Uses BouncyCastle, because the Android Keystore signs with Ed25519 only on new
  * versions. The Keystore protects the stored private key instead.
  */
-class Ed25519Manager(context: Context) {
+class Ed25519Manager(context: Context) : DeviceIdentity {
 
     private val prefs = context.getSharedPreferences("ed25519_prefs", Context.MODE_PRIVATE)
     private val credentials = CredentialStore.get(context)
@@ -37,7 +37,7 @@ class Ed25519Manager(context: Context) {
         }
     }
 
-    val publicKeyBase64url: String
+    override val publicKeyBase64url: String
         get() {
             val spki = keyPair.public.encoded
             // Ed25519 raw public key is the last 32 bytes of the SPKI encoding.
@@ -47,7 +47,7 @@ class Ed25519Manager(context: Context) {
             )
         }
 
-    val deviceId: String
+    override val deviceId: String
         get() {
             val spki = keyPair.public.encoded
             val raw = if (spki.size >= 32) spki.takeLast(32).toByteArray() else spki
@@ -75,12 +75,8 @@ class Ed25519Manager(context: Context) {
         )
     }
 
-    fun buildSignature(
-        signedAt: Long,
-        credential: String,
-        nonce: String,
-        scopes: String = "operator.admin,operator.approvals,operator.pairing,operator.read,operator.write"
-    ): String {
+    override fun buildSignature(signedAt: Long, credential: String, nonce: String): String {
+        val scopes = "operator.admin,operator.approvals,operator.pairing,operator.read,operator.write"
         val payload = listOf(
             "v2", deviceId, "gateway-client", "backend",
             "operator", scopes, signedAt.toString(), credential, nonce
