@@ -7,12 +7,6 @@ import com.google.gson.JsonObject
 import com.google.gson.reflect.TypeToken
 import com.user.data.DashboardResponse
 import com.user.data.ExecutionFailureSummaryResponse
-import com.user.data.HumanGuidanceConflict
-import com.user.data.HumanGuidanceConflictListResponse
-import com.user.data.HumanGuidanceEntry
-import com.user.data.HumanGuidanceListResponse
-import com.user.data.HumanGuidanceReadiness
-import com.user.data.HumanGuidanceRendered
 import com.user.data.InterventionListResponse
 import com.user.data.InterventionRequest
 import com.user.data.MobileCheckpointListResponse
@@ -403,59 +397,6 @@ class OrchestratorApiClient(private val endpoint: OrchestratorEndpoint) {
 
     suspend fun triggerReplan(sessionId: String): Result<ReplanResponse> =
         post("start a new plan for session $sessionId", "sessions/$sessionId/replan")
-
-    // ── Human Guidance ────────────────────────────────────────────
-
-    suspend fun getGuidanceReadiness(projectId: Int): Result<HumanGuidanceReadiness> =
-        get("load the guidance state of project $projectId", "projects/$projectId/guidance/readiness")
-
-    suspend fun listGuidance(projectId: Int, status: String? = "active", limit: Int = 50): Result<HumanGuidanceListResponse> =
-        get(
-            "load the guidance of project $projectId",
-            "projects/$projectId/guidance",
-            mapOf("limit" to limit, "status" to status?.takeIf { it != "all" })
-        )
-
-    suspend fun createGuidance(projectId: Int, payload: Map<String, Any>): Result<HumanGuidanceEntry> =
-        post("create the guidance", "projects/$projectId/guidance", payload)
-
-    suspend fun patchGuidance(guidanceId: Int, payload: Map<String, Any>): Result<HumanGuidanceEntry> =
-        send("change guidance $guidanceId", "PATCH", "guidance/$guidanceId", body = payload) {
-            parseJson(it, HumanGuidanceEntry::class.java)
-        }
-
-    suspend fun archiveGuidance(guidanceId: Int): Result<Unit> =
-        send("archive guidance $guidanceId", "DELETE", "guidance/$guidanceId") { }
-
-    suspend fun getRenderedGuidance(projectId: Int, backend: String? = null, modelFamily: String? = null, purpose: String? = null): Result<HumanGuidanceRendered> =
-        get(
-            "load the rendered guidance of project $projectId",
-            "projects/$projectId/guidance/rendered",
-            mapOf("backend" to backend, "model_family" to modelFamily, "purpose" to purpose)
-        )
-
-    suspend fun listGuidanceConflicts(projectId: Int, status: String? = "open"): Result<HumanGuidanceConflictListResponse> =
-        get(
-            "load the guidance conflicts of project $projectId",
-            "projects/$projectId/guidance/conflicts",
-            mapOf("status" to status)
-        )
-
-    suspend fun patchGuidanceConflict(projectId: Int, conflictId: Int, payload: Map<String, Any>): Result<HumanGuidanceConflict> =
-        send(
-            "change guidance conflict $conflictId",
-            "PATCH",
-            "projects/$projectId/guidance/conflicts/$conflictId",
-            body = payload
-        ) { parseJson(it, HumanGuidanceConflict::class.java) }
-
-    suspend fun patchGuidanceActivation(projectId: Int, payload: Map<String, Any>): Result<Unit> =
-        send(
-            "change the guidance activation of project $projectId",
-            "PATCH",
-            "projects/$projectId/guidance/activation",
-            body = payload
-        ) { }
 
     /**
      * Test connection to Orchestrator API

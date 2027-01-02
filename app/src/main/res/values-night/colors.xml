@@ -29,7 +29,6 @@
     <color name="secondary_button_text">#C9D1D9</color>
 
     <color name="divider">#30363D</color>
-    <color name="border">#30363D</color>
     <color name="outline_subtle">#3A4553</color>
     <color name="status_chip_background">#122031</color>
     <color name="success_surface">#163322</color>

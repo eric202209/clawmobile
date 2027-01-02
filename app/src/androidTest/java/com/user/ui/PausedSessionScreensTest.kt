@@ -132,7 +132,7 @@ class PausedSessionScreensTest {
         assertFalse("$texts", "Active Sessions" in texts)
         // Nothing is asked for each Task or session.
         assertEquals(
-            listOf("guidance/readiness", "status", "tasks", "tree").map { "projects/1/$it" },
+            listOf("status", "tasks", "tree").map { "projects/1/$it" },
             asked.sorted()
         )
     }
