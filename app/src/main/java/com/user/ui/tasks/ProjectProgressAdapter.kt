@@ -53,6 +53,7 @@ class ProjectProgressAdapter(
                     pending = stats.pending,
                     completed = stats.done,
                     total = stats.total,
+                    cancelled = stats.cancelled,
                     failed = stats.failed,
                     activeSessions = project.activeSessions
                 )
@@ -91,6 +92,7 @@ class ProjectProgressAdapter(
             pending: Int,
             completed: Int,
             total: Int,
+            cancelled: Int,
             failed: Int,
             activeSessions: Int
         ) {
@@ -116,12 +118,13 @@ class ProjectProgressAdapter(
                 }
                 pending > 0 -> "Waiting to run"
                 total == 0 -> "No tasks yet"
+                completed == 0 -> "Cancelled"
                 else -> "Completed"
             }
 
             // Calculate completion percentage if we have total tasks
             if (total > 0 && (completed > 0 || failed > 0)) {
-                val percent = ((completed.toFloat()) / total * 100).toInt()
+                val percent = ((completed.toFloat()) / (total - cancelled) * 100).toInt()
                 projectProgressBar.progress = percent
                 projectProgressBar.visibility = View.VISIBLE
             } else {

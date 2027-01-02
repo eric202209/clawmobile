@@ -123,7 +123,7 @@ class TaskListActivity : AppCompatActivity() {
         binding.chipBrowseTasks.setOnClickListener { scrollToSection(binding.tasksSectionHeader) }
         binding.latestFailureView.setOnClickListener { openLatestFailure() }
         binding.runningSessionView.setOnClickListener { openRunningSession() }
-        binding.resumableSessionView.setOnClickListener { openResumableSession() }
+        binding.pausedSessionView.setOnClickListener { openPausedSession() }
         binding.openSessionsButton.setOnClickListener {
             startActivity(Intent(this, SessionsActivity::class.java))
         }
@@ -289,17 +289,17 @@ class TaskListActivity : AppCompatActivity() {
         binding.completedCount.text = stats.tasks.done.toString()
 
         // Show comprehensive stats summary
-        binding.executionSummaryView.text = when {
+        binding.executionSummaryView.text = "Tasks: " + when {
             running > 0 && stats.tasks.failed > 0 ->
                 "$running running • ${stats.tasks.failed} failed • ${stats.tasks.done} done"
             running > 0 ->
-                "$running task(s) currently running"
+                "$running currently running"
             stats.tasks.failed > 0 && stats.tasks.done > 0 ->
                 "${stats.tasks.failed} failed • ${stats.tasks.done} done"
-            stats.tasks.failed > 0 -> "${stats.tasks.failed} failed task(s) need attention"
-            pending > 0 -> "$pending task(s) waiting to run"
-            stats.tasks.done > 0 -> "${stats.tasks.done} task(s) completed successfully"
-            else -> "No execution activity yet"
+            stats.tasks.failed > 0 -> "${stats.tasks.failed} failed need attention"
+            pending > 0 -> "$pending waiting to run"
+            stats.tasks.done > 0 -> "${stats.tasks.done} completed successfully"
+            else -> "nothing has run yet"
         }
 
         renderDiagnosticsCard()
@@ -451,7 +451,7 @@ class TaskListActivity : AppCompatActivity() {
 
         val recentActivityText = when {
             diagnostics.state == ControlPlaneState.NOT_CONFIGURED ->
-                "Finish setup first. Once Orchestrator is connected, this area will show failures, live sessions, and resumable work."
+                "Finish setup first. Once Orchestrator is connected, this area will show failures, live sessions, and paused sessions."
             diagnostics.state == ControlPlaneState.AUTH_ISSUE ->
                 "The shared mobile key was rejected. Fix the key in Settings, then refresh to restore live execution visibility."
             diagnostics.state == ControlPlaneState.DEGRADED ->
@@ -463,21 +463,17 @@ class TaskListActivity : AppCompatActivity() {
                 "Open a project to inspect logs, status, checkpoints, and recovery actions."
             else -> "Create or sync a project to see live execution details here."
         }
-        val latestFailure = latestSessions.firstOrNull { session ->
-            session.status.equals("failed", true) || session.status.equals("stopped", true)
-        }
+        val latestFailure = latestSessions.firstOrNull { it.status.equals("failed", true) }
         val showUnavailableOverviewCards = diagnostics.state != ControlPlaneState.HEALTHY
         val runningSession = latestSessions.firstOrNull { session ->
             session.status.equals("running", true) || session.isActive
         }
-        val resumableSession = latestSessions.firstOrNull { session ->
-            session.status.equals("paused", true) || session.status.equals("stopped", true)
-        }
+        val pausedSession = latestSessions.firstOrNull { it.status.equals("paused", true) }
         val showRecentActivityText = when {
             diagnostics.state != ControlPlaneState.HEALTHY -> true
             latestRecentActivity.isNotEmpty() -> true
             latestFailure != null -> false
-            runningSession != null || resumableSession != null -> false
+            runningSession != null || pausedSession != null -> false
             else -> true
         }
         binding.recentActivityView.text = recentActivityText
@@ -520,21 +516,21 @@ class TaskListActivity : AppCompatActivity() {
         )
 
         renderOverviewCard(
-            textView = binding.resumableSessionView,
+            textView = binding.pausedSessionView,
             title = when {
                 showUnavailableOverviewCards -> "Resumable work unavailable"
-                resumableSession != null -> "Best resumable: ${resumableSession.name}"
+                pausedSession != null -> "Latest paused: ${pausedSession.name}"
                 else -> ""
             },
             details = when {
                 showUnavailableOverviewCards ->
                     "Reconnect to check which stopped run has the safest checkpoint."
-                resumableSession != null ->
-                    "#${resumableSession.id} • ${resumableSession.status}"
+                pausedSession != null ->
+                    "#${pausedSession.id} • open it to see whether it can continue"
                 else -> ""
             },
-            visible = showUnavailableOverviewCards || resumableSession != null,
-            enabled = diagnostics.state == ControlPlaneState.HEALTHY && resumableSession != null
+            visible = showUnavailableOverviewCards || pausedSession != null,
+            enabled = diagnostics.state == ControlPlaneState.HEALTHY && pausedSession != null
         )
     }
 
@@ -561,9 +557,7 @@ class TaskListActivity : AppCompatActivity() {
     }
 
     private fun openLatestFailure() {
-        val session = latestSessions.firstOrNull {
-            it.status.equals("failed", true) || it.status.equals("stopped", true)
-        } ?: return
+        val session = latestSessions.firstOrNull { it.status.equals("failed", true) } ?: return
         openSession(session)
     }
 
@@ -574,10 +568,8 @@ class TaskListActivity : AppCompatActivity() {
         openSession(session)
     }
 
-    private fun openResumableSession() {
-        val session = latestSessions.firstOrNull {
-            it.status.equals("paused", true) || it.status.equals("stopped", true)
-        } ?: return
+    private fun openPausedSession() {
+        val session = latestSessions.firstOrNull { it.status.equals("paused", true) } ?: return
         openSession(session)
     }
 

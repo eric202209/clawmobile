@@ -438,7 +438,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Resumable"
+                        android:text="Paused"
                         android:textColor="@color/status_pending"
                         android:textSize="11sp"
                         android:textStyle="bold"
@@ -446,11 +446,11 @@
                         android:textAllCaps="true" />
 
                     <TextView
-                        android:id="@+id/resumableSessionView"
+                        android:id="@+id/pausedSessionView"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/space_xs"
-                        android:text="No resumable session."
+                        android:text="No paused session."
                         android:textColor="@color/card_text_primary"
                         android:textSize="13sp" />
 

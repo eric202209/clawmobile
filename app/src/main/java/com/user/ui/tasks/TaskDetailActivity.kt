@@ -313,9 +313,12 @@ class TaskDetailActivity : AppCompatActivity() {
                 secondaryIsError = false
             }
         } else if (errorText.isNotBlank()) {
-            primaryLabel = getString(R.string.task_output_error_primary)
+            primaryLabel = getString(
+                if (task.status == TaskStatus.CANCELLED) R.string.task_output_cancelled
+                else R.string.task_output_error_primary
+            )
             primaryText = errorText
-            primaryIsError = true
+            primaryIsError = task.status != TaskStatus.CANCELLED
             secondaryLabel = null
             secondaryText = null
             secondaryIsError = false
@@ -389,32 +392,19 @@ class TaskDetailActivity : AppCompatActivity() {
     private fun loadRecoveryRecommendation(linkedSessionId: String) {
         val client = orchestratorClient ?: return
         lifecycleScope.launch {
-            val summaryResult = client.getSessionSummary(linkedSessionId)
-            val checkpointsResult = client.getSessionCheckpoints(linkedSessionId)
+            val summary = client.getSessionSummary(linkedSessionId).getOrNull()
+            val resumable = "resume_session" in summary?.orchestrationState?.allowedActions.orEmpty()
 
-            val checkpointCount = checkpointsResult.getOrNull()?.totalCount ?: 0
-            val sessionStatus = summaryResult.getOrNull()?.status?.lowercase()
-
-            recommendedRecoveryAction = if (
-                checkpointCount > 0 && sessionStatus != "running" && sessionStatus != "completed"
-            ) {
-                RecoveryAction.RESUME_SESSION
-            } else {
-                RecoveryAction.RETRY_TASK
-            }
-
-            recoveryReason = when {
-                checkpointCount > 0 && recommendedRecoveryAction == RecoveryAction.RESUME_SESSION -> {
-                    resources.getQuantityString(
-                        R.plurals.recovery_resume_reason,
-                        checkpointCount,
-                        checkpointCount
-                    )
+            recommendedRecoveryAction =
+                if (resumable) RecoveryAction.RESUME_SESSION else RecoveryAction.RETRY_TASK
+            recoveryReason = getString(
+                when {
+                    summary == null -> R.string.recovery_unknown_reason
+                    summary.status.equals("running", true) -> R.string.recovery_running_reason
+                    summary.status.equals("completed", true) -> R.string.recovery_completed_reason
+                    else -> R.string.recovery_retry_reason
                 }
-                sessionStatus == "running" -> getString(R.string.recovery_running_reason)
-                sessionStatus == "completed" -> getString(R.string.recovery_completed_reason)
-                else -> getString(R.string.recovery_retry_reason)
-            }
+            )
 
             renderRecoveryCard()
             currentTask?.let { updateActionButtons(it.status) }
@@ -426,10 +416,7 @@ class TaskDetailActivity : AppCompatActivity() {
         when (recommendedRecoveryAction) {
             RecoveryAction.RESUME_SESSION -> {
                 binding.recoveryActionTitle.text = getString(R.string.recovery_resume_title)
-                binding.recoveryActionSummary.text = getString(
-                    R.string.recovery_resume_message,
-                    recoveryReason ?: getString(R.string.recovery_resume_reason_fallback)
-                )
+                binding.recoveryActionSummary.text = getString(R.string.recovery_resume_message)
             }
             RecoveryAction.RETRY_TASK -> {
                 binding.recoveryActionTitle.text = getString(R.string.recovery_retry_title)

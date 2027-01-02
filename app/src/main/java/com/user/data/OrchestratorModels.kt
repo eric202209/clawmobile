@@ -363,6 +363,11 @@ data class OrchestrationState(
     val coordinator: String? = null,
     @SerializedName("is_terminal")
     val isTerminal: Boolean = false,
+    /** Of the latest attempt: failed although the session itself may only be paused. */
+    @SerializedName("attempt_status")
+    val attemptStatus: String? = null,
+    @SerializedName("attempt_failure_reason")
+    val attemptFailureReason: String? = null,
     @SerializedName("allowed_actions")
     val allowedActions: List<String> = emptyList()
 )
@@ -380,12 +385,16 @@ data class MobileSessionSummaryResponse(
     val startedAt: String? = null,
     @SerializedName("active_alert")
     val activeAlert: MobileActiveAlert? = null,
+    /** Of the whole project, not only of this session. */
     @SerializedName("task_progress")
     val taskProgress: TaskStatsResponse? = null,
     @SerializedName("recent_logs")
     val recentLogs: List<RecentActivity> = emptyList(),
     @SerializedName("orchestration_state")
-    val orchestrationState: OrchestrationState? = null
+    val orchestrationState: OrchestrationState? = null,
+    /** Why the latest attempt failed; older servers do not say. */
+    @SerializedName("attempt_failure_explanation")
+    val attemptFailureExplanation: String? = null
 )
 
 data class MobileCheckpoint(
@@ -551,5 +560,14 @@ data class TaskStatsResponse(
     val pending: Int = 0,
     val running: Int = 0,
     val done: Int = 0,
-    val failed: Int = 0
-)
+    val failed: Int = 0,
+    /** Also the withdrawn ones: neither failed nor delivered. */
+    val cancelled: Int = 0
+) {
+    /** Every state that occurs, so that the numbers add up to the total. */
+    fun text(): String = listOf(
+        failed to "failed", running to "running", pending to "waiting", done to "done", cancelled to "cancelled"
+    ).filter { it.first > 0 }
+        .joinToString(" • ") { (count, state) -> "$count $state" }
+        .ifEmpty { "No tasks yet" }
+}

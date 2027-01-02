@@ -1,7 +1,9 @@
 package com.user.service
 
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import okhttp3.*
 import org.json.JSONObject
 import java.util.UUID
@@ -57,8 +59,21 @@ class GatewayClient(
     /** The only connection that counts. What an earlier one or its retry still does is ignored. */
     private var listener: Listener? = null
     private var state = State.DISCONNECTED
-    var shouldReconnect: Boolean = true
+        set(value) {
+            field = value
+            showConnection()
+        }
+
+    private val _connection = MutableStateFlow(Connection.DISCONNECTED)
+    /** The connection as it is now, not what the last event was. */
+    val connection: StateFlow<Connection> = _connection
+
+    /** The chat is open and the Gateway did not refuse this phone. */
+    private var shouldReconnect = false
     private var reconnectAttempts = 0
+
+    /** The only retry that counts; an earlier one is ignored when it becomes due. */
+    private var pendingRetry: Any? = null
 
     // Default sessionKey — updated when user picks an agent
     var sessionKey: String = ""
@@ -76,20 +91,44 @@ class GatewayClient(
     private val _events = MutableSharedFlow<GatewayEvent>(extraBufferCapacity = 128)
     val events: SharedFlow<GatewayEvent> = _events
 
+    enum class Connection { CONNECTED, CONNECTING, RECONNECTING, DISCONNECTED }
+
     enum class State { DISCONNECTED, CONNECTING, HANDSHAKING, READY }
 
     // ── Public API ───────────────────────────────────────────
 
+    /** Without a network it only remembers that the chat is open, for [networkAvailable]. */
     @Synchronized
-    fun connect() {
+    fun connect(online: Boolean = true) {
         if (state != State.DISCONNECTED) return
         shouldReconnect = true
+        if (!online) return
+        pendingRetry = null
         state = State.CONNECTING
         _events.tryEmit(GatewayEvent.Connecting)
 
         val request = Request.Builder().url(serverUrl.trimEnd('/')).build()
         webSocket?.cancel()
         webSocket = client.newWebSocket(request, Listener().also { listener = it })
+    }
+
+    /** No network is left, so the connection is dead and trying again is useless. */
+    @Synchronized
+    fun networkLost() {
+        listener = null
+        pendingRetry = null
+        webSocket?.cancel()
+        webSocket = null
+        state = State.DISCONNECTED
+    }
+
+    /** A network appeared: begin the tries anew, unless connected, closed or refused. */
+    @Synchronized
+    fun networkAvailable() {
+        if (state == State.READY) return
+        reconnectAttempts = 0
+        // Waits a moment, so that a network that comes and goes causes one try, not many.
+        if (state == State.DISCONNECTED) scheduleReconnect()
     }
 
     /**
@@ -135,6 +174,7 @@ class GatewayClient(
     @Synchronized
     fun disconnect() {
         listener = null
+        pendingRetry = null
         shouldReconnect = false
         reconnectAttempts = 0
         state = State.DISCONNECTED
@@ -144,14 +184,25 @@ class GatewayClient(
         _events.tryEmit(GatewayEvent.Disconnected)
     }
 
-    private fun scheduleReconnect(failed: Listener) {
+    private fun showConnection(retryComes: Boolean = false) {
+        _connection.value = when {
+            state == State.READY -> Connection.CONNECTED
+            state == State.DISCONNECTED && !retryComes -> Connection.DISCONNECTED
+            reconnectAttempts > 0 -> Connection.RECONNECTING
+            else -> Connection.CONNECTING
+        }
+    }
+
+    private fun scheduleReconnect() {
         if (!shouldReconnect || reconnectAttempts >= 5) return
         val delay = minOf(1500L * (reconnectAttempts + 1), 6000L)
         reconnectAttempts++
+        showConnection(retryComes = true)
+        val retry = Any().also { pendingRetry = it }
         later(delay) {
             synchronized(this) {
                 // Otherwise the app was connected again or disconnected meanwhile.
-                if (listener === failed) connect()
+                if (pendingRetry === retry) connect()
             }
         }
     }
@@ -200,21 +251,26 @@ class GatewayClient(
         }
 
         override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) = ifCurrent {
+            if (response?.code == 401 || response?.code == 403) shouldReconnect = false
             state = State.DISCONNECTED
             _events.tryEmit(GatewayEvent.Error(t.message ?: "Connection failed"))
-            scheduleReconnect(this)
+            scheduleReconnect()
         }
 
         override fun onClosing(ws: WebSocket, code: Int, reason: String) = ifCurrent {
             if (code == 4001) {
                 _events.tryEmit(GatewayEvent.AuthError("Token invalid (4001)"))
             }
+            // Refused: only the user can change that.
+            if (code == 4001 || (code == 1008 && state != State.READY)) shouldReconnect = false
+            // Without this answer the connection would look open until a ping fails.
+            ws.close(1000, null)
         }
 
         override fun onClosed(ws: WebSocket, code: Int, reason: String) = ifCurrent {
             state = State.DISCONNECTED
             _events.tryEmit(GatewayEvent.Disconnected)
-            if (code != 1000) scheduleReconnect(this)
+            scheduleReconnect()
         }
     }
 
@@ -254,6 +310,7 @@ class GatewayClient(
                     } else {
                         _events.tryEmit(GatewayEvent.Error("Handshake failed: $errMsg"))
                     }
+                    shouldReconnect = false
                     state = State.DISCONNECTED
                     return
                 }

@@ -28,26 +28,4 @@ object FailureSummary {
                 "The task failed, but the exact cause still needs log review."
         }
     }
-
-    fun summarizeSessionFailure(logs: List<String>): String? {
-        if (logs.isEmpty()) return null
-        val combined = logs.joinToString("\n").trim()
-        if (combined.isBlank()) return null
-
-        val text = combined.lowercase()
-        return when {
-            "failed to parse planning result" in text ->
-                "Planning failed because the returned plan format did not match what Orchestrator expected."
-            "timed out" in text || "timeout" in text ->
-                "The session appears to have stopped on a timeout."
-            "checkpoint" in text && "error" in text ->
-                "The session hit an error and saved a checkpoint for recovery."
-            "revising" in text || "plan revised" in text ->
-                "The run needed to revise its plan after hitting an execution problem."
-            "failed" in text || "error" in text ->
-                "The session hit an execution error. Review the Errors filter for the exact failing step."
-            else ->
-                null
-        }
-    }
 }

@@ -22,8 +22,8 @@ import com.user.service.OrchestratorApiClient
 import com.user.service.OrchestratorEndpoint
 import com.user.service.SseClient
 import com.user.service.WebSocketManager
-import com.user.ui.FailureSummary
 import com.user.ui.OrchestrationStateRenderer
+import com.user.ui.OrchestrationStateRenderer.NextStep
 import com.user.ui.OutputHighlighter
 import com.user.ui.TimeFormatUtils
 import kotlinx.coroutines.Job
@@ -241,14 +241,10 @@ class SessionDetailActivity : AppCompatActivity() {
         }
         binding.sessionStatusBadge.setBackgroundResource(badgeRes)
 
-        val progress = summary.taskProgress
-        binding.sessionSummary.text = when {
-            progress == null -> "No task progress available yet"
-            progress.failed > 0 -> "${progress.failed} failed • ${progress.running} running • ${progress.done} done"
-            progress.running > 0 -> "${progress.running} running • ${progress.pending} pending"
-            progress.done > 0 -> "${progress.done} done • ${progress.pending} pending"
-            else -> "No task activity yet"
-        }
+        binding.sessionSummary.text = getString(
+            R.string.session_project_tasks,
+            summary.taskProgress?.text() ?: "not known"
+        )
         binding.sessionStartedAt.text = TimeFormatUtils.formatApiTimestamp(summary.startedAt)
             ?.let { "Started: $it" }
             ?: "Started time unavailable"
@@ -258,20 +254,10 @@ class SessionDetailActivity : AppCompatActivity() {
 
         bindOrchestrationState(summary.orchestrationState)
 
-        val failureSummary = if (
-            summary.status.equals("failed", true) ||
-            summary.status.equals("stopped", true) ||
-            progress?.failed ?: 0 > 0
-        ) {
-            FailureSummary.summarizeSessionFailure(summary.recentLogs.map { it.message })
-        } else {
-            null
-        }
-        binding.sessionFailureSummaryView.text = failureSummary.orEmpty()
-        binding.sessionFailureCard.visibility =
-            if (failureSummary.isNullOrBlank()) View.GONE else View.VISIBLE
+        val failure = OrchestrationStateRenderer.failureText(summary)
+        binding.sessionFailureSummaryView.text = failure.orEmpty()
+        binding.sessionFailureCard.visibility = if (failure == null) View.GONE else View.VISIBLE
 
-        // Button visibility is resolved in renderRecoveryCard() after allowed_actions are known.
     }
 
     private fun bindCheckpoints(checkpoints: MobileCheckpointListResponse) {
@@ -319,50 +305,29 @@ class SessionDetailActivity : AppCompatActivity() {
         binding.checkpointsChevron.rotation = if (checkpoints.totalCount > 0) 180f else 0f
     }
 
+    /** What to do next and the buttons, both only from the actions that Orchestrator offers. */
     private fun renderRecoveryCard() {
         val summary = latestSummary ?: run {
             binding.recoveryCard.visibility = View.GONE
             return
         }
-        val resumableCount = latestCheckpoints?.checkpoints?.count { it.resumable } ?: 0
-        val status = summary.status.lowercase()
-        val resumable = status == "paused" || (status == "stopped" && resumableCount > 0)
-
-        when {
-            resumable -> {
-                binding.recoveryCard.visibility = View.VISIBLE
-                binding.recoveryTitle.text = getString(R.string.recovery_resume_title)
-                binding.recoverySummary.text = resources.getQuantityString(
-                    R.plurals.session_recovery_resume_message,
-                    resumableCount,
-                    resumableCount
-                )
-            }
-            status == "running" -> {
-                binding.recoveryCard.visibility = View.VISIBLE
-                binding.recoveryTitle.text = getString(R.string.recovery_running_title)
-                binding.recoverySummary.text = getString(R.string.recovery_running_message)
-            }
-            status == "stopped" || status == "failed" || status == "paused" -> {
-                binding.recoveryCard.visibility = View.VISIBLE
-                binding.recoveryTitle.text = getString(R.string.recovery_retry_title)
-                binding.recoverySummary.text = getString(R.string.session_recovery_retry_message)
-            }
-            else -> binding.recoveryCard.visibility = View.GONE
+        val texts = when (OrchestrationStateRenderer.nextStep(summary.status, summary.orchestrationState)) {
+            NextStep.RESUME -> R.string.recovery_resume_title to R.string.recovery_resume_message
+            NextStep.WAIT -> R.string.recovery_running_title to R.string.recovery_running_message
+            NextStep.RETRY -> R.string.recovery_retry_title to R.string.session_recovery_retry_message
+            NextStep.NEW_ATTEMPT -> R.string.recovery_not_resumable_title to R.string.session_recovery_retry_message
+            NextStep.NONE -> null
+        }
+        binding.recoveryCard.visibility = if (texts == null) View.GONE else View.VISIBLE
+        texts?.let { (title, message) ->
+            binding.recoveryTitle.setText(title)
+            binding.recoverySummary.setText(message)
         }
 
-        // When orchestration_state is present, allowed_actions is authoritative for button visibility.
-        // Fall back to status-based logic when orchestration_state is absent.
-        val allowedActions = summary.orchestrationState?.allowedActions
-        if (allowedActions != null) {
-            binding.pauseButton.visibility = if (allowedActions.contains("pause_session")) View.VISIBLE else View.GONE
-            binding.resumeButton.visibility = if (allowedActions.contains("resume_session")) View.VISIBLE else View.GONE
-            binding.stopButton.visibility = if (allowedActions.contains("stop_session")) View.VISIBLE else View.GONE
-        } else {
-            binding.pauseButton.visibility = if (status == "running") View.VISIBLE else View.GONE
-            binding.resumeButton.visibility = if (resumable) View.VISIBLE else View.GONE
-            binding.stopButton.visibility = if (status == "running" || status == "paused") View.VISIBLE else View.GONE
-        }
+        val allowedActions = summary.orchestrationState?.allowedActions.orEmpty()
+        binding.pauseButton.visibility = if ("pause_session" in allowedActions) View.VISIBLE else View.GONE
+        binding.resumeButton.visibility = if ("resume_session" in allowedActions) View.VISIBLE else View.GONE
+        binding.stopButton.visibility = if ("stop_session" in allowedActions) View.VISIBLE else View.GONE
         binding.resumeButton.text = getString(R.string.resume_button_label)
     }
 
@@ -370,7 +335,7 @@ class SessionDetailActivity : AppCompatActivity() {
         val client = orchestratorClient ?: return
         AlertDialog.Builder(this)
             .setTitle("Stop Session")
-            .setMessage("Stop this running session now? You can resume later if a useful checkpoint exists.")
+            .setMessage("Stop this session now? A stopped session cannot be resumed.")
             .setPositiveButton("Stop") { _, _ ->
                 binding.stopButton.isEnabled = false
                 lifecycleScope.launch {
@@ -532,7 +497,7 @@ class SessionDetailActivity : AppCompatActivity() {
         }
         binding.orchestrationStateCard.visibility = View.VISIBLE
         binding.orchestrationPhaseView.text = OrchestrationStateRenderer.phaseLabel(state.currentPhase)
-        binding.orchestrationTerminalView.text = OrchestrationStateRenderer.stateLabel(state.isTerminal)
+        binding.orchestrationAttemptView.text = OrchestrationStateRenderer.attemptLabel(state.attemptStatus)
 
         val coordinator = state.coordinator
         if (coordinator != null) {

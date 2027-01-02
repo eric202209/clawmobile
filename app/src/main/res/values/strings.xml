@@ -3,6 +3,9 @@
     <string name="app_name">Claw Mobile</string>
     <string name="toolbar_title">Claw Mobile</string>
     <string name="chat_status_disconnected">Disconnected</string>
+    <string name="chat_status_connecting">Connecting…</string>
+    <string name="chat_status_reconnecting">Reconnecting…</string>
+    <string name="chat_status_connected">Connected</string>
     <string name="chat_empty_state">Start a chat when the gateway is connected.</string>
     <string name="typing_indicator">Agent is typing…</string>
     <string name="remove_attachment">Remove attachment</string>
@@ -110,30 +113,24 @@
     <string name="recovery_loading_message">Checking whether you can resume or need to retry.</string>
     <string name="recovery_resume_title">Next step: Resume</string>
     <string name="recovery_retry_title">Next step: Retry</string>
-    <string name="recovery_resume_message">%1$s You can continue from the last checkpoint.</string>
+    <string name="recovery_resume_message">Resume continues this run where it stopped.</string>
     <string name="recovery_retry_message">%1$s Start a fresh run instead.</string>
-    <string name="recovery_resume_reason_fallback">A checkpoint is available.</string>
-    <string name="recovery_retry_reason">No checkpoint is available right now.</string>
+    <string name="recovery_unknown_reason">Could not check whether this run can be resumed.</string>
+    <string name="recovery_not_resumable_title">This run cannot be resumed</string>
+    <string name="recovery_retry_reason">This run cannot be resumed.</string>
     <string name="recovery_running_title">Session Still Active</string>
     <string name="recovery_running_message">This session is still running. Refresh before you decide what to do next.</string>
     <string name="recovery_completed_reason">That run already finished, so start a new one.</string>
     <string name="recovery_running_reason">That run is still active. Wait for it to stop before retrying.</string>
-    <string name="session_recovery_retry_message">No checkpoint is available for this stopped run. Retry from the beginning if you still want to continue.</string>
-    <plurals name="recovery_resume_reason">
-        <item quantity="one">%1$d checkpoint is ready.</item>
-        <item quantity="other">%1$d checkpoints are ready.</item>
-    </plurals>
-    <plurals name="session_recovery_resume_message">
-        <item quantity="one">%1$d checkpoint is ready. Resume to continue this run.</item>
-        <item quantity="other">%1$d checkpoints are ready. Resume to continue this run.</item>
-    </plurals>
+    <string name="session_recovery_retry_message">To go on, open its Task. A retry there is a new attempt from the beginning, not a continuation.</string>
     <string name="open_session">OPEN SESSION</string>
     <string name="task_output_result">Result</string>
     <string name="task_output_recent_output">Recent output</string>
+    <string name="task_output_cancelled">Why it was cancelled</string>
     <string name="task_output_error_primary">Failure details</string>
     <string name="task_output_error_secondary">Extra error output</string>
     <string name="project_primary_action_live">Open live session</string>
-    <string name="project_primary_action_resume">Open latest paused run</string>
+    <string name="project_primary_action_paused">Open latest paused run</string>
     <string name="project_primary_action_task">Open next task</string>
     <string name="pin_project">Pin project</string>
     <string name="unpin_project">Unpin project</string>
@@ -240,7 +237,7 @@
     <string name="task_hub_jump_projects">Projects</string>
     <string name="task_hub_jump_tasks">Tasks</string>
     <string name="task_hub_sessions_title">Sessions</string>
-    <string name="task_hub_sessions_subtitle">Latest failed, running, and resumable work.</string>
+    <string name="task_hub_sessions_subtitle">Latest failed, running, and paused sessions.</string>
     <string name="task_hub_sessions_all">All sessions</string>
     <string name="task_hub_projects_title">Projects</string>
     <string name="task_hub_projects_subtitle">Pinned projects stay on top. Tap a project to inspect details.</string>
@@ -331,7 +328,8 @@
     <!-- Phase 2.3: Sessions enhancements -->
     <string name="sessions_load_more">Load more</string>
     <string name="sessions_filter_all_projects">All projects</string>
-    <string name="session_summary_progress">Task progress</string>
+    <string name="session_summary_progress">Tasks of the whole project</string>
+    <string name="session_project_tasks">Tasks of the project: %1$s</string>
     <string name="session_summary_recent_logs">Recent logs</string>
 
     <!-- Connection status -->

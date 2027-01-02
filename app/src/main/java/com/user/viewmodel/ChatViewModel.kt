@@ -17,6 +17,7 @@ import com.user.data.PrefsManager
 import com.user.service.AgentInfo
 import com.user.service.Ed25519Manager
 import com.user.service.GatewayClient
+import com.user.service.GatewayClient.Connection
 import com.user.service.GatewayEvent
 import com.user.service.NetworkMonitor
 import com.user.util.ChatErrorMapper
@@ -26,6 +27,7 @@ import com.tom_roush.pdfbox.text.PDFTextStripper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.nio.charset.StandardCharsets
 import java.util.UUID
@@ -51,8 +53,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val _messages = MutableLiveData<List<ChatMessage>>()
     val messages: LiveData<List<ChatMessage>> get() = _messages
 
-    private val _status = MutableLiveData("○ Connecting…")
-    val status: LiveData<String> get() = _status
+    private val _connection = MutableLiveData(Connection.DISCONNECTED)
+    val connection: LiveData<Connection> get() = _connection
 
     private val _agents = MutableLiveData<List<AgentInfo>>()
     val agents: LiveData<List<AgentInfo>> get() = _agents
@@ -108,9 +110,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             networkMonitor.isOnline.collect { online ->
                 _isOnline.postValue(online)
                 if (!online) {
+                    gateway?.networkLost()
                     _uiState.postValue(ChatErrorMapper.offline())
                 }
             }
+        }
+        viewModelScope.launch {
+            networkMonitor.available.collect { gateway?.networkAvailable() }
         }
     }
 
@@ -141,17 +147,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private fun observeGatewayEvents(gatewayClient: GatewayClient) {
         gatewayEventsJob?.cancel()
         gatewayEventsJob = viewModelScope.launch {
+            launch {
+                // A lost network is noticed here before the connection notices it.
+                gatewayClient.connection.combine(networkMonitor.isOnline) { connection, online ->
+                    if (online) connection else Connection.DISCONNECTED
+                }.collect { _connection.postValue(it) }
+            }
             gatewayClient.events.collect { event ->
                 when (event) {
-                    is GatewayEvent.Connecting -> _status.postValue("○ Connecting…")
-                    is GatewayEvent.HandshakeStarted -> _status.postValue("○ Handshaking…")
                     is GatewayEvent.Ready -> {
-                        _status.postValue("● Connected")
+                        // What an earlier connection reported is over.
+                        if (_uiState.value is UiState.Error) {
+                            _uiState.postValue(UiState.Success(_messages.value.orEmpty()))
+                        }
                         _agents.postValue(event.agents)
                     }
                     is GatewayEvent.Disconnected -> {
                         _showTyping.postValue(false)
-                        _status.postValue("✕ Disconnected")
                     }
                     is GatewayEvent.StreamDelta -> {
                         _showTyping.postValue(true)
@@ -163,15 +175,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     is GatewayEvent.PairingRequired -> {
                         _pairingRequired.postValue(event.deviceId)
-                        _status.postValue("✕ Pairing Required")
+                        _uiState.postValue(ChatErrorMapper.requestFailure("This phone is not paired with the Gateway yet."))
                     }
                     is GatewayEvent.Error -> {
                         _showTyping.postValue(false)
-                        _status.postValue("✕ Error: ${event.message}")
                         _uiState.postValue(ChatErrorMapper.requestFailure(event.message))
                     }
                     is GatewayEvent.AuthError -> {
-                        _status.postValue("✕ Auth Error")
                         _uiState.postValue(UiState.Error(event.message, retryable = false))
                     }
                     else -> {}
@@ -414,7 +424,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun connect() {
         if (_isOnline.value == false) {
             _uiState.value = ChatErrorMapper.offline()
-            _status.value = "✕ Offline"
+            ensureGateway().connect(online = false)
             return
         }
         val gatewayClient = ensureGateway()

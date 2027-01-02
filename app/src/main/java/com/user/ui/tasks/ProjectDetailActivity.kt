@@ -119,16 +119,7 @@ class ProjectDetailActivity : AppCompatActivity() {
 
         CoroutineScope(Dispatchers.Main).launch {
             client.getProjectStatus(projectId).onSuccess { status ->
-                binding.projectStatusSummary.text = when {
-                    status.tasks == null -> "No execution data yet"
-                    status.tasks.failed > 0 ->
-                        "${status.tasks.failed} failed • ${status.tasks.done} done"
-                    status.tasks.running > 0 ->
-                        "${status.tasks.running} running • ${status.tasks.pending} waiting"
-                    status.tasks.total > 0 ->
-                        "${status.tasks.done} done • ${status.tasks.pending} waiting • ${status.tasks.total} total"
-                    else -> "No tasks yet"
-                }
+                binding.projectStatusSummary.text = status.tasks?.text() ?: "No execution data yet"
 
                 val description = status.description?.takeIf { it.isNotBlank() }
                 if (description != null) {
@@ -190,7 +181,7 @@ class ProjectDetailActivity : AppCompatActivity() {
                 when {
                     !tree.exists -> {
                         binding.projectTreeSummary.text = "Project workspace has not been created yet."
-                        binding.filesCard.visibility = View.GONE
+                        binding.filesCard.visibility = View.VISIBLE
                         binding.projectTreeView.visibility = View.GONE
                     }
                     tree.treeLines.isEmpty() -> {
@@ -295,13 +286,14 @@ class ProjectDetailActivity : AppCompatActivity() {
     }
 
     private fun updateTaskProgress(tasks: List<OrchestTask>) {
-        val total = tasks.size
+        val cancelled = tasks.count { it.status.equals("cancelled", true) }
+        val total = tasks.size - cancelled
         val done = tasks.count { it.status.lowercase().let { s -> s == "done" || s == "completed" || s == "success" } }
         if (total > 0) {
             binding.taskProgressIndicator.max = total
             binding.taskProgressIndicator.progress = done
             binding.taskProgressIndicator.visibility = View.VISIBLE
-            binding.taskProgressText.text = "$done/$total done"
+            binding.taskProgressText.text = "$done/$total done" + if (cancelled > 0) " • $cancelled cancelled" else ""
             binding.taskProgressText.visibility = View.VISIBLE
         } else {
             binding.taskProgressIndicator.visibility = View.GONE
@@ -325,9 +317,7 @@ class ProjectDetailActivity : AppCompatActivity() {
         tasks: List<OrchestTask> = adapter.currentList
     ) {
         val liveSession = sessions.firstOrNull { it.isActive || it.status.equals("running", true) }
-        val resumableSession = sessions.firstOrNull {
-            it.status.equals("paused", true) || it.status.equals("stopped", true)
-        }
+        val pausedSession = sessions.firstOrNull { it.status.equals("paused", true) }
         val nextTask = tasks.firstOrNull {
             val normalized = it.status.lowercase()
             normalized == "running" || normalized == "in_progress" || normalized == "pending" || normalized == "approved"
@@ -344,14 +334,14 @@ class ProjectDetailActivity : AppCompatActivity() {
                     openSession(liveSession.id.toString(), liveSession.name)
                 }
             }
-            resumableSession != null -> {
+            pausedSession != null -> {
                 binding.projectPrimaryActionView.visibility = View.VISIBLE
                 binding.projectPrimaryActionView.text =
-                    "${getString(R.string.project_primary_action_resume)}\n${resumableSession.name} • #${resumableSession.id}"
+                    "${getString(R.string.project_primary_action_paused)}\n${pausedSession.name} • #${pausedSession.id}"
                 binding.projectPrimaryActionView.isClickable = true
                 binding.projectPrimaryActionView.isFocusable = true
                 binding.projectPrimaryActionView.setOnClickListener {
-                    openSession(resumableSession.id.toString(), resumableSession.name)
+                    openSession(pausedSession.id.toString(), pausedSession.name)
                 }
             }
             nextTask != null -> {

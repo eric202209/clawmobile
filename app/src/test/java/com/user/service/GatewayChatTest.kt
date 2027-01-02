@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import com.user.service.GatewayClient.Connection
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -23,6 +24,7 @@ class GatewayChatTest {
     private val open = CopyOnWriteArrayList<WebSocket>()
     private val sent = CopyOnWriteArrayList<JSONObject>()
     private val events = CopyOnWriteArrayList<GatewayEvent>()
+    private val shown = CopyOnWriteArrayList<Connection>()
     private val retries = CopyOnWriteArrayList<() -> Unit>()
     private val scope = CoroutineScope(Dispatchers.Unconfined)
     private val answers get() = events.filterIsInstance<GatewayEvent.StreamFinal>().map { it.fullText }
@@ -32,6 +34,7 @@ class GatewayChatTest {
         override val publicKeyBase64url = "key"
         override fun buildSignature(signedAt: Long, credential: String, nonce: String) = "signature"
     }
+    private var refusal: String? = null
     private lateinit var client: GatewayClient
 
     private inner class Gateway : WebSocketListener() {
@@ -43,7 +46,11 @@ class GatewayChatTest {
         override fun onMessage(webSocket: WebSocket, text: String) {
             val request = JSONObject(text)
             sent += request
-            if (request.getString("method") == "connect") webSocket.send(
+            val refused = refusal
+            if (refused != null) {
+                webSocket.send("""{"type":"res","id":"${request.getString("id")}","ok":false,"error":$refused}""")
+                webSocket.close(1008, "refused")
+            } else if (request.getString("method") == "connect") webSocket.send(
                 """{"type":"res","id":"${request.getString("id")}","ok":true,
                    "payload":{"snapshot":{"sessionDefaults":{"mainSessionKey":"$MAIN"}}}}"""
             )
@@ -64,6 +71,7 @@ class GatewayChatTest {
         server.start()
         client = GatewayClient(server.url("/").toString(), "token", phone) { _, retry -> retries += retry }
         scope.launch { client.events.collect { events += it } }
+        scope.launch { client.connection.collect { shown += it } }
     }
 
     @After
@@ -220,6 +228,191 @@ class GatewayChatTest {
         settle()
         assertEquals(true, GatewayEvent.Error("timeout") in events)
         assertEquals(emptyList<String>(), answers)
+    }
+
+    @Test
+    fun theShownConnectionFollowsTheRealOne() {
+        connect()
+        waitFor { shown.last() == Connection.CONNECTED }
+        assertEquals(listOf(Connection.DISCONNECTED, Connection.CONNECTING, Connection.CONNECTED), shown.toList())
+
+        // A failed answer is no lost connection.
+        event("chat", JSONObject().put("runId", "r").put("sessionKey", MAIN).put("state", "error"))
+        settle()
+        assertEquals(Connection.CONNECTED, client.connection.value)
+
+        // The Gateway restarts: never "connected" again before the Gateway accepted the phone.
+        shown.clear()
+        open.single().close(1012, "service restart")
+        waitFor { retries.size == 1 }
+        assertEquals(Connection.RECONNECTING, client.connection.value)
+        accept()
+        retries.single()()
+        waitFor { client.connection.value == Connection.CONNECTED }
+        assertEquals(Connection.CONNECTED, shown.last())
+        assertEquals(1, shown.count { it == Connection.CONNECTED })
+
+        client.disconnect()
+        assertEquals(Connection.DISCONNECTED, client.connection.value)
+    }
+
+    @Test
+    fun aRefusedPhoneIsDisconnectedAndDoesNotTryAgainByItself() {
+        refusal = """{"code":"NOT_PAIRED","message":"pairing required"}"""
+        accept()
+        client.connect()
+        waitFor { GatewayEvent.Disconnected in events }
+        assertEquals(1, events.count { it is GatewayEvent.PairingRequired })
+        assertEquals(Connection.DISCONNECTED, client.connection.value)
+        assertEquals(0, retries.size)
+        assertEquals(false, Connection.CONNECTED in shown)
+    }
+
+    @Test
+    fun theLastFailedRetryShowsDisconnected() {
+        repeat(6) { server.enqueue(MockResponse().setResponseCode(503)) }
+        client.connect()
+        repeat(5) { attempt ->
+            waitFor { retries.size == attempt + 1 }
+            assertEquals(Connection.RECONNECTING, client.connection.value)
+            retries[attempt]()
+        }
+        waitFor { client.connection.value == Connection.DISCONNECTED }
+        assertEquals(5, retries.size)
+        assertEquals(false, Connection.CONNECTED in shown)
+    }
+
+    private fun refusedBy(code: Int, reason: String) = server.enqueue(
+        MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                webSocket.close(code, reason)
+            }
+        })
+    )
+
+    @Test
+    fun theChatComesBackWithTheNetworkAfterAllTriesFailed() {
+        repeat(6) { server.enqueue(MockResponse().setResponseCode(503)) }
+        client.connect()
+        repeat(5) { attempt ->
+            waitFor { retries.size == attempt + 1 }
+            retries[attempt]()
+        }
+        waitFor { client.connection.value == Connection.DISCONNECTED }
+
+        accept()
+        client.networkAvailable()
+        assertEquals(Connection.RECONNECTING, client.connection.value)
+        retries[retries.size - 1]()
+        waitFor { client.connection.value == Connection.CONNECTED }
+        answer("Back")
+        settle()
+        assertEquals(listOf("Back"), answers)
+    }
+
+    @Test
+    fun aLostNetworkEndsTheConnectionAtOnceWithoutTries() {
+        connect()
+        client.networkLost()
+        assertEquals(Connection.DISCONNECTED, client.connection.value)
+        waitFor { open.isEmpty() }
+        assertEquals(0, retries.size)
+        assertEquals(emptyList<GatewayEvent>(), events.filterIsInstance<GatewayEvent.Error>())
+    }
+
+    @Test
+    fun repeatedNetworkSignalsOpenOneConnection() {
+        connect()
+        client.networkLost()
+        repeat(5) { client.networkAvailable() }
+        // The Gateway would accept every one of them.
+        repeat(5) { accept() }
+        retries.forEach { it() }
+        waitFor { client.isReady() }
+        // Later signals and tries change nothing any more.
+        client.networkAvailable()
+        retries.forEach { it() }
+        answer("One")
+        settle()
+        assertEquals(5, retries.size)
+        assertEquals(2, server.requestCount)
+        assertEquals(1, open.size)
+        assertEquals(listOf("One"), answers)
+    }
+
+    @Test
+    fun aTryFromBeforeTheLossIsIgnored() {
+        server.enqueue(MockResponse().setResponseCode(503))
+        client.connect()
+        waitFor { retries.size == 1 }
+        client.networkLost()
+        retries.single()()
+        assertEquals(Connection.DISCONNECTED, client.connection.value)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun aMessageIsNotSentAgainAfterTheNetworkReturns() {
+        connect()
+        client.sendMessage("question")
+        waitFor { sent.any { it.getString("method") == "chat.send" } }
+        client.networkLost()
+        client.sendMessage("while offline")
+        client.networkAvailable()
+        accept()
+        retries.single()()
+        waitFor { client.isReady() }
+        settle()
+        assertEquals(
+            listOf("question"),
+            sent.filter { it.getString("method") == "chat.send" }.map { it.getJSONObject("params").getString("message") }
+        )
+    }
+
+    @Test
+    fun aClosedChatStaysClosedWhenANetworkAppears() {
+        client.networkAvailable()
+        connect()
+        client.disconnect()
+        client.networkAvailable()
+        assertEquals(0, retries.size)
+        assertEquals(Connection.DISCONNECTED, client.connection.value)
+    }
+
+    @Test
+    fun aChatOpenedWithoutANetworkConnectsWhenOneAppears() {
+        client.connect(online = false)
+        assertEquals(0, server.requestCount)
+        accept()
+        client.networkAvailable()
+        retries.single()()
+        waitFor { client.isReady() }
+    }
+
+    @Test
+    fun aRefusedPhoneIsNotTriedAgainWhenANetworkAppears() {
+        val refusals = listOf<() -> Unit>(
+            { refusal = """{"code":"UNAUTHORIZED","message":"bad token"}"""; accept() },
+            { refusal = null; refusedBy(4001, "token") },
+            { refusedBy(1008, "unauthorized") },
+            { server.enqueue(MockResponse().setResponseCode(401)) },
+            { server.enqueue(MockResponse().setResponseCode(403)) },
+        )
+        refusals.forEachIndexed { index, refuse ->
+            refuse()
+            val before = events.size
+            client.connect() // As the user's Retry does.
+            waitFor {
+                client.connection.value == Connection.DISCONNECTED && events.drop(before).any {
+                    it == GatewayEvent.Disconnected || it is GatewayEvent.Error
+                }
+            }
+            client.networkAvailable()
+            assertEquals("refusal $index", 0, retries.size)
+            assertEquals(index + 1, server.requestCount)
+        }
+        // The user's own Retry still works.
+        connect()
     }
 
     private companion object {

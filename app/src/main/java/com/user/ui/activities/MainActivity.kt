@@ -35,6 +35,7 @@ import com.user.data.PrefsManager
 import com.user.databinding.ActivityMainBinding
 import com.user.databinding.BottomSheetAttachmentBinding
 import com.user.service.AgentInfo
+import com.user.service.GatewayClient.Connection
 import com.user.ui.ChatAdapter
 import com.user.ui.askForSavedAddresses
 import com.user.ui.tasks.TaskListActivity
@@ -175,18 +176,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupObservers() {
-        viewModel.status.observe(this) { status ->
-            binding.statusText.text = status.removePrefix("● ").removePrefix("○ ").removePrefix("✕ ")
-            binding.statusText.visibility = View.VISIBLE
-            binding.statusText.setTextColor(resolveStatusColor(status))
-
-            if (status.startsWith("●")) {
-                binding.statusText.postDelayed({
-                    if (!isFinishing) {
-                        binding.statusText.visibility = View.GONE
-                    }
-                }, 1500)
+        viewModel.connection.observe(this) { connection ->
+            val (text, color) = when (connection) {
+                Connection.CONNECTED -> R.string.chat_status_connected to R.color.status_connected
+                Connection.CONNECTING -> R.string.chat_status_connecting to R.color.status_disconnected
+                Connection.RECONNECTING -> R.string.chat_status_reconnecting to R.color.status_disconnected
+                else -> R.string.chat_status_disconnected to R.color.status_failed
             }
+            binding.statusText.setText(text)
+            binding.statusText.setTextColor(ContextCompat.getColor(this, color))
         }
 
         viewModel.messages.observe(this) { messages ->
@@ -655,16 +653,6 @@ class MainActivity : AppCompatActivity() {
     override fun onSupportNavigateUp(): Boolean {
         finish()
         return true
-    }
-
-    private fun resolveStatusColor(status: String): Int {
-        val colorRes = when {
-            status.startsWith("✕") -> R.color.status_failed
-            status.startsWith("●") -> R.color.status_connected
-            status.contains("error", ignoreCase = true) -> R.color.status_failed
-            else -> R.color.status_disconnected
-        }
-        return ContextCompat.getColor(this, colorRes)
     }
 
     private fun applyToolbarIconTints(menu: Menu? = null) {

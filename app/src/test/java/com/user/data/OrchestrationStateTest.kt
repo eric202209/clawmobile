@@ -1,6 +1,7 @@
 package com.user.data
 
 import com.user.ui.OrchestrationStateRenderer
+import com.user.ui.OrchestrationStateRenderer.NextStep
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -14,12 +15,14 @@ class OrchestrationStateTest {
         terminalReason: String? = null,
         coordinator: String? = null,
         isTerminal: Boolean = false,
+        attemptStatus: String? = null,
         allowedActions: List<String> = listOf("view_logs", "view_timeline")
     ) = OrchestrationState(
         currentPhase = currentPhase,
         terminalReason = terminalReason,
         coordinator = coordinator,
         isTerminal = isTerminal,
+        attemptStatus = attemptStatus,
         allowedActions = allowedActions
     )
 
@@ -113,15 +116,83 @@ class OrchestrationStateTest {
         assertNull(s.coordinator)
     }
 
-    // ── Active / Terminal state label ────────────────────────────────────────
+    // ── A paused session whose attempt ended for good ─────────────────────────
+
+    /** As the server describes sessions that reached their token limit. */
+    private val exhausted = MobileSessionSummaryResponse(
+        status = "paused",
+        activeAlert = MobileActiveAlert(level = "error", message = "iterative_input_token_limit"),
+        taskProgress = TaskStatsResponse(total = 2, failed = 1, cancelled = 1),
+        attemptFailureExplanation = "The Task reached its limit.",
+        orchestrationState = OrchestrationState(
+            currentPhase = "paused",
+            attemptStatus = "failed",
+            attemptFailureReason = "resource_exhaustion",
+            allowedActions = listOf("view_logs", "view_timeline", "stop_session")
+        )
+    )
+
+    private fun step(status: String, vararg actions: String) =
+        OrchestrationStateRenderer.nextStep(status, state(allowedActions = actions.toList()))
 
     @Test
-    fun stateLabel_activeForNonTerminal() =
-        assertEquals("Active", OrchestrationStateRenderer.stateLabel(false))
+    fun pausedSession_isNotAdvisedToResumeWhenTheServerRefuses() {
+        assertEquals(
+            NextStep.NEW_ATTEMPT,
+            OrchestrationStateRenderer.nextStep(exhausted.status, exhausted.orchestrationState)
+        )
+        assertEquals("Paused", OrchestrationStateRenderer.phaseLabel(exhausted.orchestrationState?.currentPhase))
+        assertEquals("Failed", OrchestrationStateRenderer.attemptLabel(exhausted.orchestrationState?.attemptStatus))
+        assertEquals(
+            "The Task reached its limit.\niterative_input_token_limit",
+            OrchestrationStateRenderer.failureText(exhausted)
+        )
+    }
 
     @Test
-    fun stateLabel_terminalForTerminal() =
-        assertEquals("Terminal", OrchestrationStateRenderer.stateLabel(true))
+    fun nextStep_followsTheOfferedActions() {
+        assertEquals(NextStep.RESUME, step("paused", "resume_session", "stop_session"))
+        assertEquals(NextStep.WAIT, step("running", "pause_session", "stop_session"))
+        assertEquals(NextStep.RETRY, step("failed", "retry_task"))
+        assertEquals(NextStep.NEW_ATTEMPT, step("stopped", "start_session"))
+        assertEquals(NextStep.NONE, step("pending", "start_session"))
+        assertEquals(NextStep.NONE, step("awaiting_input", "submit_guidance", "stop_session"))
+        assertEquals(NextStep.NONE, step("completed", "view_logs"))
+        assertEquals(NextStep.NONE, OrchestrationStateRenderer.nextStep("paused", null))
+    }
+
+    @Test
+    fun aFailedTaskOfTheProjectIsNoFailureOfThisSession() {
+        val other = exhausted.copy(
+            attemptFailureExplanation = null,
+            orchestrationState = state(attemptStatus = "cancelled", allowedActions = listOf("resume_session"))
+        )
+        assertEquals(1, other.taskProgress?.failed)
+        assertNull(OrchestrationStateRenderer.failureText(other))
+    }
+
+    @Test
+    fun aFailureWithoutAnExplanationShowsWhatIsRecorded() {
+        val older = exhausted.copy(attemptFailureExplanation = null)
+        assertEquals("iterative_input_token_limit", OrchestrationStateRenderer.failureText(older))
+        assertEquals("Resource Exhaustion", OrchestrationStateRenderer.failureText(older.copy(activeAlert = null)))
+    }
+
+    @Test
+    fun attemptLabel_withoutAnAttempt() =
+        assertEquals("None yet", OrchestrationStateRenderer.attemptLabel(null))
+
+    // ── Task counts ───────────────────────────────────────────────────────────
+
+    @Test
+    fun taskCounts_nameEveryStateAndCountCancelledApart() {
+        assertEquals("1 failed • 1 cancelled", TaskStatsResponse(total = 2, failed = 1, cancelled = 1).text())
+        assertEquals(
+            "1 failed • 2 running • 3 waiting • 4 done • 5 cancelled",
+            TaskStatsResponse(total = 15, pending = 3, running = 2, done = 4, failed = 1, cancelled = 5).text()
+        )
+        assertEquals("No tasks yet", TaskStatsResponse().text())
+    }
 
     // ── Allowed actions rendering ─────────────────────────────────────────────
 

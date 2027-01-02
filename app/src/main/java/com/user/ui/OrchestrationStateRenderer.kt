@@ -1,5 +1,6 @@
 package com.user.ui
 
+import com.user.data.MobileSessionSummaryResponse
 import com.user.data.OrchestrationState
 
 object OrchestrationStateRenderer {
@@ -46,8 +47,34 @@ object OrchestrationStateRenderer {
     fun isHitlWait(state: OrchestrationState): Boolean =
         "submit_guidance" in state.allowedActions
 
-    fun stateLabel(isTerminal: Boolean): String =
-        if (isTerminal) "Terminal" else "Active"
+    fun attemptLabel(attemptStatus: String?): String =
+        attemptStatus?.let(::humanize) ?: "None yet"
+
+    enum class NextStep { RESUME, WAIT, RETRY, NEW_ATTEMPT, NONE }
+
+    /** Advises only what Orchestrator offers for this session now. */
+    fun nextStep(status: String, state: OrchestrationState?): NextStep {
+        val actions = state?.allowedActions ?: return NextStep.NONE
+        return when {
+            "resume_session" in actions -> NextStep.RESUME
+            "pause_session" in actions -> NextStep.WAIT
+            "retry_task" in actions -> NextStep.RETRY
+            status.lowercase() in setOf("paused", "stopped") -> NextStep.NEW_ATTEMPT
+            else -> NextStep.NONE
+        }
+    }
+
+    /** Why this session's own latest attempt failed, or null if it did not. */
+    fun failureText(summary: MobileSessionSummaryResponse): String? {
+        val state = summary.orchestrationState
+        if (state?.attemptStatus != "failed" && !summary.status.equals("failed", true)) return null
+        val recorded = summary.activeAlert?.takeIf { it.level.equals("error", true) }?.message
+        return listOfNotNull(summary.attemptFailureExplanation, recorded)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString("\n")
+            .ifEmpty { state?.attemptFailureReason?.let(::humanize) ?: "The logs say more." }
+    }
 
     private fun humanize(raw: String): String =
         raw.replace('_', ' ').replace('-', ' ')

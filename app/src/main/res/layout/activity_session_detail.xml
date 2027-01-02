@@ -268,12 +268,12 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="State"
+                            android:text="Last attempt"
                             android:textColor="@color/text_secondary"
                             android:textSize="11sp" />
 
                         <TextView
-                            android:id="@+id/orchestrationTerminalView"
+                            android:id="@+id/orchestrationAttemptView"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="@dimen/space_xs"
@@ -440,7 +440,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Why This Session Failed"
+                    android:text="Why the last attempt failed"
                     android:textColor="@color/status_failed"
                     android:textSize="16sp"
                     android:textStyle="bold" />

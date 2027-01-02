@@ -75,12 +75,7 @@ class GatewaySessionSummaryActivity : AppCompatActivity() {
             ?: "Started time unavailable"
         binding.sessionMode.text = summary.executionMode.ifBlank { "automatic" }
 
-        val progress = summary.taskProgress
-        binding.taskProgress.text = if (progress == null) {
-            "No task progress available yet"
-        } else {
-            "Total ${progress.total} | Running ${progress.running} | Pending ${progress.pending} | Done ${progress.done} | Failed ${progress.failed}"
-        }
+        binding.taskProgress.text = summary.taskProgress?.text() ?: "No task progress available yet"
 
         val alert = summary.activeAlert?.message?.takeIf { it.isNotBlank() }
         binding.alertCard.visibility = if (alert == null) View.GONE else View.VISIBLE
